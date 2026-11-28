@@ -182,11 +182,7 @@
 
   const isStaffUser = computed(() => {
     const currentRole = authRole.value || useCookie('user_role').value
-    return (
-      props.role === 'doctor' ||
-      currentRole === 'doctor' ||
-      currentRole === 'secretary'
-    )
+    return props.role === 'doctor' || currentRole === 'doctor' || currentRole === 'secretary'
   })
 
   const isExportLocked = computed(() => {
@@ -2305,6 +2301,12 @@
             </div>
           </div>
         </section>
+
+        <!-- Dynamic Treatment & Care Guide (Patient Side) -->
+        <PatientSideComponentsDiseaseTreatmentGuide
+          v-model:disease="activeDisease"
+          :detected-diseases="displayChartData"
+        />
 
         <div class="grid grid-cols-1 gap-6 sm:grid-cols-2 sm:gap-8">
           <section>

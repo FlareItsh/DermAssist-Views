@@ -794,6 +794,12 @@
       </div>
     </div>
 
+    <!-- Sourced Treatment & Care Guide (Mobile) -->
+    <PatientSideComponentsDiseaseTreatmentGuide
+      :disease="activeDiseaseLabel"
+      :detected-diseases="chartData"
+    />
+
     <!-- Recommended Doctor Section -->
     <div
       v-if="!isNonDiseaseResult"
