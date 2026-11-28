@@ -5,6 +5,19 @@
   import { useDoctorIntent } from '~/composables/useDoctorIntent'
   import { useStorage } from '~/composables/useStorage'
 
+  const props = withDefaults(
+    defineProps<{
+      variant?: 'landing' | 'minimal'
+      title?: string
+      subtitle?: string
+    }>(),
+    {
+      variant: 'landing',
+      title: '',
+      subtitle: ''
+    }
+  )
+
   const { isAuthenticated, role } = useAuth()
   const { setDoctorIntent } = useDoctorIntent()
   const { getStorageUrl } = useStorage()
@@ -84,8 +97,31 @@
 
 <template>
   <section class="mx-auto w-full max-w-7xl">
-    <!-- Section Header -->
-    <div class="mb-10 flex flex-col items-center text-center">
+    <!-- Minimalist Header (for Scan page / sub-pages) -->
+    <div
+      v-if="variant === 'minimal'"
+      class="border-border/60 mb-6 flex flex-col gap-1 border-b pb-4 sm:flex-row sm:items-center sm:justify-between"
+    >
+      <div class="flex items-center gap-2.5">
+        <div class="bg-primary h-5 w-1.5 shrink-0 rounded-full"></div>
+        <div>
+          <h3 class="text-foreground text-lg font-bold tracking-tight sm:text-xl">
+            {{ title || 'Available Dermatologists' }}
+          </h3>
+          <p class="text-muted-foreground text-xs sm:text-sm">
+            {{
+              subtitle || 'Board-certified specialists available for consultation & appointments.'
+            }}
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Default Landing Page Header -->
+    <div
+      v-else
+      class="mb-10 flex flex-col items-center text-center"
+    >
       <span
         class="bg-primary/10 text-primary mb-4 inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold tracking-widest uppercase"
       >

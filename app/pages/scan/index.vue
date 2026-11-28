@@ -1293,8 +1293,13 @@
         </div>
       </div>
 
+      <!-- Verified Specialists Section -->
+      <div class="mt-14 sm:mt-18">
+        <LandingPageDoctorShowcase variant="minimal" />
+      </div>
+
       <!-- Trust Footer features -->
-      <div class="mt-12 grid grid-cols-1 gap-6 sm:grid-cols-3">
+      <div class="mt-16 grid grid-cols-1 gap-6 sm:grid-cols-3">
         <div
           class="border-border/80 bg-card flex items-start gap-3.5 rounded-2xl border p-5 shadow-xs transition-all hover:shadow-sm"
         >
