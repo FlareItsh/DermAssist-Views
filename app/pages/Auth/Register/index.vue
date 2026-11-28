@@ -4,9 +4,13 @@
   import { scanQuotaService } from '~/api/scanQuota/ScanQuotaService'
   import { toast } from 'vue-sonner'
   import { resolveApiBase } from '~/utils/resolveApiBase'
+  import { useDoctorIntent } from '~/composables/useDoctorIntent'
   definePageMeta({
     layout: 'auth-split-layout'
   })
+
+  const { getDoctorIntent } = useDoctorIntent()
+  const doctorIntent = computed(() => getDoctorIntent())
 
   // Types
   type Role = 'patient' | 'doctor'
@@ -14,6 +18,12 @@
   // State
   const currentStep = ref(1)
   const role = ref<Role>('patient')
+
+  onMounted(() => {
+    if (doctorIntent.value) {
+      role.value = 'patient'
+    }
+  })
   const isGoogleOnboarding = ref(false)
   const verificationMode = ref<'upload' | 'camera'>('upload')
   const isCapturing = ref(false)
@@ -781,6 +791,34 @@
             {{ errors.general }}
           </div>
 
+          <!-- Doctor Consultation Intent Banner -->
+          <div
+            v-if="doctorIntent"
+            class="border-primary/20 bg-primary/5 text-foreground my-1 flex w-full items-center gap-3 rounded-xl border p-2.5 text-xs shadow-xs"
+          >
+            <div
+              class="bg-primary/10 text-primary flex size-8 shrink-0 items-center justify-center rounded-lg"
+            >
+              <Icon
+                :name="
+                  doctorIntent.action === 'message'
+                    ? 'lucide:message-circle'
+                    : 'lucide:calendar-plus'
+                "
+                class="size-4"
+              />
+            </div>
+            <div class="min-w-0 flex-1">
+              <p class="text-foreground font-bold">
+                {{ doctorIntent.action === 'message' ? 'Send a Message' : 'Book an Appointment' }}
+              </p>
+              <p class="text-muted-foreground mt-0.5 truncate text-[11px]">
+                Register to continue with
+                <strong class="text-foreground font-semibold">{{ doctorIntent.doctorName }}</strong>
+              </p>
+            </div>
+          </div>
+
           <!-- Role Selection -->
           <div class="mb-1.5 grid grid-cols-2 gap-2">
             <AppButton
@@ -1173,7 +1211,7 @@
 
           <div class="mt-2 text-center">
             <NuxtLink
-              to="/auth/login"
+              :to="{ path: '/auth/login', query: route.query }"
               class="text-foreground/60 hover:text-primary inline-flex items-center gap-1 text-[11px] transition-colors"
             >
               <span class="font-normal">Already have an account?</span>
@@ -1528,7 +1566,7 @@
           <div class="mt-2 text-center">
             <span class="text-foreground/60 text-xs">Already have an account?</span>
             <NuxtLink
-              to="/auth/login"
+              :to="{ path: '/auth/login', query: route.query }"
               class="text-primary ml-1 text-xs font-semibold hover:underline"
             >
               Login

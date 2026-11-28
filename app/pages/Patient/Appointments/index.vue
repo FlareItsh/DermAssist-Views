@@ -220,8 +220,9 @@
   }
 
   const checkAutoOpenFromQuery = async () => {
-    const doctorParam = route.query.doctor
-    const shouldBook = route.query.book === 'true'
+    const doctorParam = route.query.doctor || route.query.doctor_uuid
+    const shouldBook = route.query.book === 'true' || route.query.book === '1'
+    const shouldChat = route.query.chat === 'true' || route.query.action === 'message'
     const diagnosisParam = (route.query.diagnosis_uuid || route.query.diagnosis) as
       | string
       | undefined
@@ -243,6 +244,23 @@
           }
         } catch (e) {
           console.warn('Could not auto-open booking for doctor query param:', doctorParam)
+        }
+      }
+    } else if (doctorParam && shouldChat) {
+      const doc = allDoctors.value.find(
+        d => String(d.id) === String(doctorParam) || d.uuid === doctorParam
+      )
+      if (doc) {
+        await handleStartChatWithDoctor(doc)
+      } else {
+        try {
+          const res = await userService.show(String(doctorParam))
+          const fetchedDoc = (res as any)?.data ?? res
+          if (fetchedDoc) {
+            await handleStartChatWithDoctor(fetchedDoc)
+          }
+        } catch (e) {
+          console.warn('Could not auto-start chat for doctor query param:', doctorParam)
         }
       }
     }

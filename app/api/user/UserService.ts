@@ -93,6 +93,10 @@ export class UserService extends BaseService {
     )
   }
 
+  async listPublicDoctors(): Promise<any> {
+    return await this.request('/guest/doctors', 'GET')
+  }
+
   useShow(uuid: string | (() => string), options: any = {}) {
     const url =
       typeof uuid === 'function' ? () => `${this.resource}/${uuid()}` : `${this.resource}/${uuid}`

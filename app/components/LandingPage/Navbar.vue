@@ -43,6 +43,11 @@
           >Features</a
         >
         <a
+          href="#doctors"
+          class="text-foreground/80 hover:text-primary transition-colors"
+          >Doctors</a
+        >
+        <a
           href="#contact"
           class="text-foreground/80 hover:text-primary transition-colors"
           >Contact Us</a
@@ -132,6 +137,13 @@
             @click="closeMobileMenu"
           >
             Features & Services
+          </a>
+          <a
+            href="#doctors"
+            class="text-foreground/80 hover:text-primary hover:bg-muted/50 flex min-h-[44px] items-center rounded-2xl px-4 text-sm font-semibold transition-colors"
+            @click="closeMobileMenu"
+          >
+            Our Specialists
           </a>
           <a
             href="#contact"

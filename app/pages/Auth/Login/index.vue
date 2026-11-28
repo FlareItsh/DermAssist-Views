@@ -3,10 +3,14 @@
   import { scanQuotaService } from '~/api/scanQuota/ScanQuotaService'
   import Button from '~/components/App/Button.vue'
   import { resolveApiBase } from '~/utils/resolveApiBase'
+  import { useDoctorIntent } from '~/composables/useDoctorIntent'
 
   definePageMeta({
     layout: 'auth-split-layout'
   })
+
+  const { getDoctorIntent } = useDoctorIntent()
+  const doctorIntent = computed(() => getDoctorIntent())
 
   const form = reactive({
     email: '',
@@ -279,6 +283,32 @@
         <p class="text-foreground/60 mt-2 text-sm">Let’s get you signed in.</p>
       </div>
 
+      <!-- Doctor Consultation Intent Banner -->
+      <div
+        v-if="!is2FAStep && doctorIntent"
+        class="border-primary/20 bg-primary/5 text-foreground mb-6 flex w-full max-w-sm items-center gap-3 rounded-2xl border p-3.5 text-xs shadow-xs"
+      >
+        <div
+          class="bg-primary/10 text-primary flex size-9 shrink-0 items-center justify-center rounded-xl"
+        >
+          <Icon
+            :name="
+              doctorIntent.action === 'message' ? 'lucide:message-circle' : 'lucide:calendar-plus'
+            "
+            class="size-4.5"
+          />
+        </div>
+        <div class="min-w-0 flex-1">
+          <p class="text-foreground font-bold">
+            {{ doctorIntent.action === 'message' ? 'Send a Message' : 'Book an Appointment' }}
+          </p>
+          <p class="text-muted-foreground mt-0.5 truncate text-[11px]">
+            Sign in to continue with
+            <strong class="text-foreground font-semibold">{{ doctorIntent.doctorName }}</strong>
+          </p>
+        </div>
+      </div>
+
       <!-- 2FA Verification Step -->
       <div
         v-if="is2FAStep"
@@ -513,7 +543,7 @@
         class="mt-4 text-center"
       >
         <NuxtLink
-          to="/auth/register"
+          :to="{ path: '/auth/register', query: route.query }"
           class="text-foreground/70 hover:text-primary inline-flex items-center gap-1.5 text-xs transition-colors sm:text-sm"
         >
           <span class="font-normal">Don't have an account?</span>
