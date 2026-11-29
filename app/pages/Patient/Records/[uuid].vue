@@ -264,6 +264,40 @@
           </div>
         </div>
 
+        <!-- Consult Specialist Banner (AI Scans) -->
+        <div
+          v-if="record.type !== 'doctor_diagnosis' && !record.doctor"
+          class="flex flex-col gap-2 rounded-2xl border border-primary/20 bg-primary/5 p-4 shadow-xs"
+        >
+          <div class="flex items-center gap-2.5">
+            <div
+              class="bg-primary/10 text-primary flex size-8 shrink-0 items-center justify-center rounded-lg"
+            >
+              <Icon
+                name="lucide:stethoscope"
+                class="size-4"
+              />
+            </div>
+            <div>
+              <h4 class="text-foreground text-xs font-bold">Need a Professional Opinion?</h4>
+              <p class="text-muted-foreground text-[11px]">
+                Share this scan directly with a licensed dermatologist.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            @click="navigateTo(`/Patient/Scan/SelectDoctor?diagnosis_uuid=${record.uuid}`)"
+            class="bg-primary active:scale-98 mt-1 flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-primary/90"
+          >
+            <Icon
+              name="lucide:user-plus"
+              class="size-4"
+            />
+            <span>Consult Dermatologist</span>
+          </button>
+        </div>
+
         <!-- Attending Doctor / Metadata Card -->
         <div
           v-if="record.doctor"

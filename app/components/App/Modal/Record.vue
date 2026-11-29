@@ -219,6 +219,19 @@
         </div>
       </div>
       <div class="flex items-center gap-2.5">
+        <button
+          v-if="props.role === 'patient' && record.type !== 'doctor_diagnosis' && !record.doctor"
+          type="button"
+          @click="navigateTo(`/Patient/Scan/SelectDoctor?diagnosis_uuid=${record.uuid}`)"
+          class="bg-primary hover:bg-primary/90 inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-all active:scale-95"
+        >
+          <Icon
+            name="lucide:stethoscope"
+            class="size-3.5"
+          />
+          <span>Consult Dermatologist</span>
+        </button>
+
         <span
           class="rounded-full px-2.5 py-1 text-xs font-bold"
           :style="{ backgroundColor: `${diseaseColor}15`, color: diseaseColor }"

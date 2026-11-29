@@ -206,11 +206,17 @@
     showBookModal.value = true
   }
 
-  const handleStartChatWithDoctor = async (doctor: any) => {
+  const handleStartChatWithDoctor = async (doctor: any, diagnosisUuid?: string) => {
     try {
-      const res = await conversationService.create({ doctor_id: doctor.id })
+      const res = await conversationService.create({ doctor_id: doctor.id || doctor.uuid })
       const uuid = res?.data?.id || res?.id || res?.data?.uuid || res?.uuid
       if (uuid) {
+        if (diagnosisUuid) {
+          try {
+            await conversationService.sendMessage(uuid, `[SCAN_RESULT:${diagnosisUuid}]`)
+            toast.success(`Scan findings shared with Dr. ${doctor.last_name || 'Doctor'}!`)
+          } catch (_) {}
+        }
         await navigateTo(`/patient/messages/${uuid}`)
       }
     } catch (e) {
@@ -251,13 +257,13 @@
         d => String(d.id) === String(doctorParam) || d.uuid === doctorParam
       )
       if (doc) {
-        await handleStartChatWithDoctor(doc)
+        await handleStartChatWithDoctor(doc, diagnosisParam)
       } else {
         try {
           const res = await userService.show(String(doctorParam))
           const fetchedDoc = (res as any)?.data ?? res
           if (fetchedDoc) {
-            await handleStartChatWithDoctor(fetchedDoc)
+            await handleStartChatWithDoctor(fetchedDoc, diagnosisParam)
           }
         } catch (e) {
           console.warn('Could not auto-start chat for doctor query param:', doctorParam)

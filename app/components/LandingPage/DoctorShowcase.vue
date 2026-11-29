@@ -21,6 +21,7 @@
   const { isAuthenticated, role } = useAuth()
   const { setDoctorIntent } = useDoctorIntent()
   const { getStorageUrl } = useStorage()
+  const guestTokenCookie = useCookie<string | null>('da_guest_token')
 
   const doctors = ref<any[]>([])
   const isLoading = ref(true)
@@ -72,18 +73,39 @@
     return `${f}${l}` || 'DR'
   }
 
+  const getActiveGuestToken = (): string | null => {
+    if (guestTokenCookie.value) return guestTokenCookie.value
+    if (import.meta.client) {
+      try {
+        const stored = localStorage.getItem('da_guest_scan_result')
+        if (stored) {
+          const parsed = JSON.parse(stored)
+          if (parsed?.guest_token) return parsed.guest_token
+        }
+      } catch (_) {}
+    }
+    return null
+  }
+
   const handleBook = (d: any) => {
     if (isAuthenticated.value && role.value?.toLowerCase().includes('patient')) {
       navigateTo(`/Patient/Appointments?doctor=${d.uuid}&book=true`)
       return
     }
+    const guestToken = getActiveGuestToken()
     setDoctorIntent({
       doctorUuid: d.uuid,
       doctorName: getDoctorName(d),
       doctorAvatarUrl: getDoctorAvatar(d),
+      action: 'appointment',
+      guestToken
+    })
+    const query = new URLSearchParams({
+      doctor_uuid: d.uuid,
       action: 'appointment'
     })
-    navigateTo(`/Auth/Login?doctor_uuid=${d.uuid}&action=appointment`)
+    if (guestToken) query.set('claim_scan', guestToken)
+    navigateTo(`/Auth/Login?${query.toString()}`)
   }
 
   const handleMessage = (d: any) => {
@@ -91,13 +113,20 @@
       navigateTo(`/Patient/Appointments?doctor=${d.uuid}&chat=true`)
       return
     }
+    const guestToken = getActiveGuestToken()
     setDoctorIntent({
       doctorUuid: d.uuid,
       doctorName: getDoctorName(d),
       doctorAvatarUrl: getDoctorAvatar(d),
+      action: 'message',
+      guestToken
+    })
+    const query = new URLSearchParams({
+      doctor_uuid: d.uuid,
       action: 'message'
     })
-    navigateTo(`/Auth/Login?doctor_uuid=${d.uuid}&action=message`)
+    if (guestToken) query.set('claim_scan', guestToken)
+    navigateTo(`/Auth/Login?${query.toString()}`)
   }
 
   // Smooth Scroll Handlers
