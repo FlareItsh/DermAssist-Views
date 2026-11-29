@@ -561,13 +561,18 @@
           }
         } else if (baseRole === 'patient') {
           const intent = getDoctorIntent()
+          const queryDiag = (route.query.diagnosis_uuid as string) || (route.query.diagnosis as string) || ''
+          const targetDiag = intent?.diagnosisUuid || queryDiag
+          const diagQ = targetDiag ? `&diagnosis_uuid=${targetDiag}` : ''
           if (intent?.doctorUuid) {
             clearDoctorIntent()
             if (intent.action === 'message') {
-              targetUrl = `/Patient/Appointments?doctor=${intent.doctorUuid}&chat=true`
+              targetUrl = `/Patient/Appointments?doctor=${intent.doctorUuid}&chat=true${diagQ}`
             } else {
-              targetUrl = `/Patient/Appointments?doctor=${intent.doctorUuid}&book=true`
+              targetUrl = `/Patient/Appointments?doctor=${intent.doctorUuid}&book=true${diagQ}`
             }
+          } else if (targetDiag) {
+            targetUrl = `/Patient/Scan/SelectDoctor?diagnosis_uuid=${targetDiag}`
           }
         }
 

@@ -87,9 +87,24 @@
     return null
   }
 
+  const getActiveScanUuid = (): string | null => {
+    if (import.meta.client) {
+      try {
+        const stored = localStorage.getItem('da_guest_scan_result')
+        if (stored) {
+          const parsed = JSON.parse(stored)
+          if (parsed?.diagnosis_uuid || parsed?.uuid) return parsed.diagnosis_uuid || parsed.uuid
+        }
+      } catch (_) {}
+    }
+    return null
+  }
+
   const handleBook = (d: any) => {
+    const activeScanUuid = getActiveScanUuid()
     if (isAuthenticated.value && role.value?.toLowerCase().includes('patient')) {
-      navigateTo(`/Patient/Appointments?doctor=${d.uuid}&book=true`)
+      const q = activeScanUuid ? `&diagnosis_uuid=${activeScanUuid}` : ''
+      navigateTo(`/Patient/Appointments?doctor=${d.uuid}&book=true${q}`)
       return
     }
     const guestToken = getActiveGuestToken()
@@ -98,19 +113,23 @@
       doctorName: getDoctorName(d),
       doctorAvatarUrl: getDoctorAvatar(d),
       action: 'appointment',
-      guestToken
+      guestToken,
+      diagnosisUuid: activeScanUuid
     })
     const query = new URLSearchParams({
       doctor_uuid: d.uuid,
       action: 'appointment'
     })
     if (guestToken) query.set('claim_scan', guestToken)
+    if (activeScanUuid) query.set('diagnosis_uuid', activeScanUuid)
     navigateTo(`/Auth/Login?${query.toString()}`)
   }
 
   const handleMessage = (d: any) => {
+    const activeScanUuid = getActiveScanUuid()
     if (isAuthenticated.value && role.value?.toLowerCase().includes('patient')) {
-      navigateTo(`/Patient/Appointments?doctor=${d.uuid}&chat=true`)
+      const q = activeScanUuid ? `&diagnosis_uuid=${activeScanUuid}` : ''
+      navigateTo(`/Patient/Appointments?doctor=${d.uuid}&chat=true${q}`)
       return
     }
     const guestToken = getActiveGuestToken()
@@ -119,13 +138,15 @@
       doctorName: getDoctorName(d),
       doctorAvatarUrl: getDoctorAvatar(d),
       action: 'message',
-      guestToken
+      guestToken,
+      diagnosisUuid: activeScanUuid
     })
     const query = new URLSearchParams({
       doctor_uuid: d.uuid,
       action: 'message'
     })
     if (guestToken) query.set('claim_scan', guestToken)
+    if (activeScanUuid) query.set('diagnosis_uuid', activeScanUuid)
     navigateTo(`/Auth/Login?${query.toString()}`)
   }
 

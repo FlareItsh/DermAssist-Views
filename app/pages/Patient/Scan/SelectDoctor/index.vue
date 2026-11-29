@@ -95,14 +95,29 @@
 
   const activeChatDoctorUuid = ref<string | null>(null)
 
+  const getFallbackDiagnosisUuid = (): string => {
+    if (diagnosisUuid.value) return diagnosisUuid.value
+    if (import.meta.client) {
+      try {
+        const stored = localStorage.getItem('da_guest_scan_result')
+        if (stored) {
+          const parsed = JSON.parse(stored)
+          if (parsed?.diagnosis_uuid || parsed?.uuid) return parsed.diagnosis_uuid || parsed.uuid
+        }
+      } catch (_) {}
+    }
+    return ''
+  }
+
   const handleBookAppointment = async (doc: any) => {
     const docId = doc.id || doc.uuid
+    const diag = getFallbackDiagnosisUuid()
     await navigateTo({
       path: '/Patient/Appointments',
       query: {
         doctor: String(docId),
         book: 'true',
-        ...(diagnosisUuid.value ? { diagnosis_uuid: diagnosisUuid.value } : {})
+        ...(diag ? { diagnosis_uuid: diag } : {})
       }
     })
   }
@@ -110,6 +125,7 @@
   const handleSendMessage = async (doc: any) => {
     if (isSubmitting.value) return
     const docId = doc.id || doc.uuid
+    const diag = getFallbackDiagnosisUuid()
     isSubmitting.value = true
     activeChatDoctorUuid.value = doc.uuid
     try {
@@ -117,10 +133,10 @@
       const convUuid =
         convRes?.data?.id || convRes?.id || convRes?.data?.uuid || convRes?.uuid
       if (convUuid) {
-        if (diagnosisUuid.value) {
+        if (diag) {
           await conversationService.sendMessage(
             convUuid,
-            `[SCAN_RESULT:${diagnosisUuid.value}]`
+            `[SCAN_RESULT:${diag}]`
           )
           toast.success(`Scan findings shared with Dr. ${doc.last_name || 'Doctor'}!`)
         }

@@ -2641,17 +2641,33 @@
                                 : 'AI Skin Scan Result'
                             }}
                           </p>
-                          <h4
-                            class="truncate text-base leading-tight font-black sm:text-lg"
-                            :class="
-                              isOwnMessage(msg)
-                                ? 'text-gray-900'
-                                : 'text-foreground'
-                            "
-                            v-html="
-                              formatHighlightedText(msg.appointment_data.diagnosis.label, msg.id)
-                            "
-                          ></h4>
+                          <div class="flex items-center gap-2">
+                            <h4
+                              class="truncate text-base leading-tight font-black sm:text-lg"
+                              :class="
+                                isOwnMessage(msg)
+                                  ? 'text-gray-900'
+                                  : 'text-foreground'
+                              "
+                              v-html="
+                                formatHighlightedText(msg.appointment_data.diagnosis.label, msg.id)
+                              "
+                            ></h4>
+                            <span
+                              v-if="msg.appointment_data.diagnosis.confidence != null"
+                              class="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-black text-emerald-700 ring-1 ring-emerald-600/20"
+                            >
+                              {{
+                                typeof msg.appointment_data.diagnosis.confidence === 'number'
+                                  ? Math.round(
+                                      msg.appointment_data.diagnosis.confidence <= 1
+                                        ? msg.appointment_data.diagnosis.confidence * 100
+                                        : msg.appointment_data.diagnosis.confidence
+                                    ) + '%'
+                                  : msg.appointment_data.diagnosis.confidence
+                              }}
+                            </span>
+                          </div>
                           <div class="mt-0.5 flex flex-col gap-0.5">
                             <p
                               class="truncate text-xs font-bold"

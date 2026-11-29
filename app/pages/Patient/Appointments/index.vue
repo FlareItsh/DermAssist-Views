@@ -200,9 +200,25 @@
   const selectedDoctorToBook = ref<any | null>(null)
   const selectedDiagnosisToBook = ref<string>('')
 
+  const getFallbackDiagnosisUuid = (): string => {
+    if (selectedDiagnosisToBook.value) return selectedDiagnosisToBook.value
+    const fromQuery = (route.query.diagnosis_uuid || route.query.diagnosis) as string
+    if (fromQuery) return fromQuery
+    if (import.meta.client) {
+      try {
+        const stored = localStorage.getItem('da_guest_scan_result')
+        if (stored) {
+          const parsed = JSON.parse(stored)
+          if (parsed?.diagnosis_uuid || parsed?.uuid) return parsed.diagnosis_uuid || parsed.uuid
+        }
+      } catch (_) {}
+    }
+    return ''
+  }
+
   const openBookingForDoctor = (doctor: any, diagnosisUuid?: string) => {
     selectedDoctorToBook.value = doctor
-    selectedDiagnosisToBook.value = diagnosisUuid || ''
+    selectedDiagnosisToBook.value = diagnosisUuid || getFallbackDiagnosisUuid()
     showBookModal.value = true
   }
 
@@ -229,9 +245,13 @@
     const doctorParam = route.query.doctor || route.query.doctor_uuid
     const shouldBook = route.query.book === 'true' || route.query.book === '1'
     const shouldChat = route.query.chat === 'true' || route.query.action === 'message'
-    const diagnosisParam = (route.query.diagnosis_uuid || route.query.diagnosis) as
-      | string
-      | undefined
+    const diagnosisParam =
+      ((route.query.diagnosis_uuid || route.query.diagnosis) as string | undefined) ||
+      getFallbackDiagnosisUuid()
+
+    if (diagnosisParam) {
+      selectedDiagnosisToBook.value = diagnosisParam
+    }
 
     if (doctorParam && shouldBook) {
       // Find doctor in current list
@@ -581,7 +601,7 @@
             >
               <button
                 type="button"
-                @click="openBookingForDoctor(doc)"
+                @click="openBookingForDoctor(doc, selectedDiagnosisToBook || (route.query.diagnosis_uuid as string))"
                 class="bg-primary hover:bg-primary/90 flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-bold text-white shadow-xs transition-all active:scale-95"
               >
                 <Icon
@@ -592,7 +612,7 @@
               </button>
               <button
                 type="button"
-                @click="handleStartChatWithDoctor(doc)"
+                @click="handleStartChatWithDoctor(doc, selectedDiagnosisToBook || (route.query.diagnosis_uuid as string))"
                 class="hover:bg-primary/10 text-primary border-primary/20 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border transition-all active:scale-95"
                 title="Message Dermatologist"
               >

@@ -387,14 +387,16 @@
   }
 
   watch(
-    [() => props.doctor, () => props.modelValue],
-    ([newDoc, isOpen]) => {
+    [() => props.doctor, () => props.modelValue, () => props.diagnosisUuid],
+    ([newDoc, isOpen, newDiagUuid]) => {
       if (isOpen && newDoc) {
         selectedTime.value = ''
         fetchAvailabilityAndAppointments()
-        if (props.diagnosisUuid) {
+        if (newDiagUuid) {
           fetchDiagnosis()
         }
+      } else if (!newDiagUuid && !isOpen) {
+        diagnosisData.value = null
       }
     },
     { immediate: true }
