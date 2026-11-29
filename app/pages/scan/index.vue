@@ -813,7 +813,7 @@
                     name="lucide:user-plus"
                     class="h-4 w-4"
                   />
-                  <span>Create Free Account to Unlock</span>
+                  <span>Sign Up</span>
                 </NuxtLink>
 
                 <NuxtLink
@@ -824,7 +824,7 @@
                     name="lucide:log-in"
                     class="h-4 w-4"
                   />
-                  <span>Log In to Claim Scan</span>
+                  <span>Log In</span>
                 </NuxtLink>
               </div>
 
