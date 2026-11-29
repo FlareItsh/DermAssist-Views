@@ -1,7 +1,8 @@
 <script setup lang="ts">
-  import { computed, watch } from 'vue'
+  import { computed, watch, ref, onMounted } from 'vue'
   import { userService } from '~/api/user/UserService'
   import { useAuth } from '~/composables/useAuth'
+  import { useDoctorIntent } from '~/composables/useDoctorIntent'
 
   definePageMeta({
     layout: 'dashboard-sidebar-layout'
@@ -10,6 +11,15 @@
   const { appointments } = useAppointments()
   const { getStorageUrl } = useStorage()
   const { uuid: authUserUuid } = useAuth()
+  const { getDoctorIntent } = useDoctorIntent()
+
+  const showDoctorIntentModal = ref(false)
+
+  onMounted(() => {
+    if (getDoctorIntent()) {
+      showDoctorIntentModal.value = true
+    }
+  })
 
   const { data: response } = userService.useShow(() => authUserUuid.value, {
     key: `userProfile-${authUserUuid.value}`
@@ -435,6 +445,9 @@
         </div>
       </div>
     </div>
+
+    <!-- Doctor Consultation Intent Modal (post-login/registration) -->
+    <AppModalDoctorIntentActionModal v-model="showDoctorIntentModal" />
   </div>
 </template>
 

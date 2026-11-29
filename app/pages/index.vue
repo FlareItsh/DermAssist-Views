@@ -401,6 +401,12 @@
         </div>
       </section>
 
+      <!-- Verified Doctors Showcase Section -->
+      <LandingPageDoctorShowcase
+        id="doctors"
+        class="scroll-mt-24 md:scroll-mt-28"
+      />
+
       <!-- Contact Section -->
       <section
         id="contact"
