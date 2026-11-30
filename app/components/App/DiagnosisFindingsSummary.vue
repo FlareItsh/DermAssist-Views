@@ -2034,19 +2034,84 @@
       </div>
     </div>
 
-    <div class="mt-2 flex flex-col items-end gap-1">
-      <div class="h-6">
-        <div
-          v-if="errorMessage"
-          class="text-destructive text-sm font-medium"
-        >
-          {{ errorMessage }}
-        </div>
+    <div class="mt-3 flex w-full flex-col gap-2">
+      <!-- Validation / Status Reminder Notice -->
+      <div
+        v-if="errorMessage"
+        class="flex items-center gap-1.5 text-xs font-semibold text-rose-500"
+      >
+        <Icon
+          name="lucide:alert-circle"
+          class="shrink-0 text-sm"
+        />
+        <span>{{ errorMessage }}</span>
       </div>
 
       <!-- Secretary Action Bar -->
       <div
         v-if="props.role === 'secretary'"
+        class="flex w-full items-center gap-2"
+      >
+        <!-- Discard Button -->
+        <AppButton
+          variant="unstyled"
+          size="unstyled"
+          rounded="unstyled"
+          @click="handleTriggerDiscard"
+          class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-gray-200 bg-white text-gray-500 shadow-2xs transition-all hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 active:scale-95"
+          title="Discard Scan"
+        >
+          <Icon
+            name="iconamoon:trash-light"
+            class="text-xl"
+          />
+        </AppButton>
+
+        <!-- Scan Next Patient Button (Only when scan captured) -->
+        <AppButton
+          v-if="isScanned"
+          variant="unstyled"
+          size="unstyled"
+          rounded="unstyled"
+          @click="handleSecretaryScanNext"
+          class="flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-2xl border border-gray-200 bg-white px-3 text-xs font-bold text-gray-700 shadow-2xs transition-all hover:bg-gray-50 active:scale-95"
+          title="Clear scanner and scan next arriving patient"
+        >
+          <Icon
+            name="lucide:rotate-ccw"
+            class="text-sm text-gray-500"
+          />
+          <span class="hidden 2xl:inline">Scan Next Patient</span>
+          <span class="2xl:hidden">Next Patient</span>
+        </AppButton>
+
+        <!-- Save & Return to Appointments Button (Primary Action) -->
+        <AppButton
+          variant="unstyled"
+          size="unstyled"
+          rounded="unstyled"
+          @click="handleProceed"
+          :disabled="!canProceed"
+          class="flex h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-2xl px-3 text-xs font-bold transition-all duration-200 active:scale-95 sm:text-sm"
+          :class="[
+            canProceed
+              ? 'bg-emerald-600 text-white shadow-sm hover:bg-emerald-700 active:bg-emerald-800'
+              : 'cursor-not-allowed border border-gray-200 bg-gray-100 text-gray-400 opacity-60 shadow-none'
+          ]"
+          title="Save intake scan and return to appointments list"
+        >
+          <Icon
+            name="lucide:check-circle-2"
+            class="shrink-0 text-base"
+          />
+          <span class="hidden truncate 2xl:inline">Save &amp; Return to Appointments</span>
+          <span class="truncate 2xl:hidden">Save &amp; Return</span>
+        </AppButton>
+      </div>
+
+      <!-- Doctor / Patient Action Bar -->
+      <div
+        v-else
         class="flex w-full items-center justify-between gap-3"
       >
         <AppButton
@@ -2054,65 +2119,12 @@
           size="unstyled"
           rounded="unstyled"
           @click="handleTriggerDiscard"
-          class="flex h-12 w-12 items-center justify-center rounded-2xl border border-gray-200 bg-white text-gray-500 shadow-2xs transition-all hover:bg-red-50 hover:text-red-600 active:scale-95"
+          class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-gray-200 bg-white text-gray-500 shadow-2xs transition-all hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 active:scale-95"
           title="Discard Scan"
         >
           <Icon
             name="iconamoon:trash-light"
-            class="text-2xl"
-          />
-        </AppButton>
-
-        <div class="flex items-center gap-2">
-          <AppButton
-            v-if="isScanned"
-            variant="unstyled"
-            size="unstyled"
-            rounded="unstyled"
-            @click="handleSecretaryScanNext"
-            class="flex items-center gap-1.5 rounded-2xl border border-gray-200 bg-white px-4 py-3 text-xs font-bold text-gray-700 shadow-2xs transition-all hover:bg-gray-50 active:scale-95"
-          >
-            <Icon
-              name="lucide:rotate-ccw"
-              class="text-sm text-gray-500"
-            />
-            <span>Scan Next Patient</span>
-          </AppButton>
-
-          <AppButton
-            variant="unstyled"
-            size="unstyled"
-            rounded="unstyled"
-            @click="handleProceed"
-            :disabled="!canProceed"
-            :class="{ 'cursor-not-allowed opacity-40 grayscale': !canProceed }"
-            class="flex items-center gap-2 rounded-2xl bg-emerald-600 px-5 py-3 text-xs font-bold text-white shadow-sm transition-all hover:bg-emerald-700 active:scale-95 sm:text-sm"
-          >
-            <Icon
-              name="lucide:check-circle-2"
-              class="text-base"
-            />
-            <span>Save &amp; Return to Appointments</span>
-          </AppButton>
-        </div>
-      </div>
-
-      <!-- Doctor / Patient Action Bar -->
-      <div
-        v-else
-        class="flex w-full justify-between"
-      >
-        <AppButton
-          variant="unstyled"
-          size="unstyled"
-          rounded="unstyled"
-          @click="handleTriggerDiscard"
-          class="bg-primary text-card flex w-fit items-center justify-center rounded-full p-3 font-bold transition-all hover:opacity-90 active:scale-95"
-          title="Discard Scan"
-        >
-          <Icon
-            name="iconamoon:trash-light"
-            class="text-4xl"
+            class="text-xl"
           />
         </AppButton>
         <AppButton
@@ -2121,10 +2133,18 @@
           rounded="unstyled"
           @click="handleProceed"
           :disabled="!canProceed"
-          :class="{ 'cursor-not-allowed opacity-40 grayscale': !canProceed }"
-          class="bg-primary text-card h-14 w-fit rounded-full px-10 py-3 text-2xl font-bold transition-all hover:opacity-90 active:scale-95"
+          class="flex h-11 min-w-0 flex-1 items-center justify-center gap-2 rounded-2xl px-6 text-sm font-bold transition-all duration-200 active:scale-95"
+          :class="[
+            canProceed
+              ? 'bg-primary text-primary-foreground shadow-sm hover:opacity-90'
+              : 'cursor-not-allowed border border-gray-200 bg-gray-100 text-gray-400 opacity-60 shadow-none'
+          ]"
         >
-          Proceed
+          <span>Proceed</span>
+          <Icon
+            name="lucide:arrow-right"
+            class="text-base"
+          />
         </AppButton>
       </div>
     </div>
