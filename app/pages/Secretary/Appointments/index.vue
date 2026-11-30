@@ -4,6 +4,7 @@
   import { conversationService } from '~/api/conversation/ConversationService'
   import { parseAppointmentDateTime } from '~/composables/useAppointments'
   import { toast } from 'vue-sonner'
+  import SecretaryIntakeScanModal from '~/components/App/Modal/SecretaryIntakeScanModal.vue'
 
   definePageMeta({
     layout: 'dashboard-sidebar-layout'
@@ -67,6 +68,19 @@
   const closeAcceptModal = () => {
     showAcceptModal.value = false
     pendingAcceptAppt.value = null
+  }
+
+  // Triage Intake Scan Modal
+  const showIntakeScanModal = ref(false)
+  const selectedApptForIntake = ref<any | null>(null)
+
+  const promptIntakeScan = (appt: any) => {
+    selectedApptForIntake.value = appt
+    showIntakeScanModal.value = true
+  }
+
+  const handleIntakeScanAttached = async () => {
+    await fetchAppointments()
   }
 
   // Pending Booking Actions (Accept / Reject)
@@ -421,9 +435,7 @@
 
     // 3. Conversations (chat patients)
     for (const conv of doctorConversations.value) {
-      const otherUser =
-        conv.patient ||
-        (isStaffUuid(conv.user1_uuid) ? conv.user2 : conv.user1)
+      const otherUser = conv.patient || (isStaffUuid(conv.user1_uuid) ? conv.user2 : conv.user1)
       if (!otherUser || isStaffUuid(otherUser.uuid)) continue
       if (otherUser.role && otherUser.role !== 'patient') continue
 
@@ -1441,6 +1453,34 @@
                 </button>
               </template>
 
+              <!-- Clinical Intake Scan Button -->
+              <button
+                v-if="appt.in_clinic_diagnosis_id || appt.in_clinic_diagnosis"
+                type="button"
+                @click="promptIntakeScan(appt)"
+                class="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-xs font-bold text-emerald-700 shadow-xs transition hover:bg-emerald-100 active:scale-95"
+                title="Intake scan attached - click to view or re-scan"
+              >
+                <Icon
+                  name="lucide:check-circle-2"
+                  class="text-sm text-emerald-600"
+                />
+                <span>Intake Scanned</span>
+              </button>
+              <button
+                v-else
+                type="button"
+                @click="promptIntakeScan(appt)"
+                class="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 text-xs font-bold text-indigo-700 shadow-xs transition hover:bg-indigo-100 active:scale-95"
+                title="Capture clinical intake scan at reception"
+              >
+                <Icon
+                  name="lucide:camera"
+                  class="text-sm text-indigo-600"
+                />
+                <span>Intake Scan</span>
+              </button>
+
               <button
                 type="button"
                 @click="goToConsultation(appt.id)"
@@ -1691,103 +1731,128 @@
           class="fixed inset-0 z-[120] flex items-center justify-center bg-black/60 p-4"
           @click.self="selectedTimetableAppt = null"
         >
-        <div
-          class="w-full max-w-md overflow-hidden rounded-3xl border border-gray-100 bg-white p-6 shadow-2xl"
-        >
-          <div class="mb-5 flex items-center justify-between">
-            <h3 class="text-lg font-black text-gray-900">Appointment Details</h3>
-            <button
-              type="button"
-              @click="selectedTimetableAppt = null"
-              class="rounded-xl p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
-            >
-              <Icon
-                name="lucide:x"
-                class="text-lg"
-              />
-            </button>
-          </div>
-
-          <div class="space-y-4 text-sm">
-            <div class="flex items-center gap-3">
-              <div
-                class="flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-50 text-base font-bold text-indigo-700"
-              >
-                {{ getInitials(selectedTimetableAppt.patientName) }}
-              </div>
-              <div>
-                <h4 class="font-bold text-gray-900">{{ selectedTimetableAppt.patientName }}</h4>
-                <p class="text-xs font-semibold text-red-600">
-                  {{ selectedTimetableAppt.info || 'Consultation' }}
-                </p>
-              </div>
-            </div>
-
-            <div class="space-y-2 rounded-2xl border border-gray-100 bg-gray-50/80 p-3.5">
-              <div class="flex justify-between text-xs">
-                <span class="text-gray-500">Scheduled Time:</span>
-                <span class="font-bold text-gray-900">
-                  {{ selectedTimetableAppt.startTime }} - {{ selectedTimetableAppt.endTime }}
-                </span>
-              </div>
-              <div
-                v-if="selectedTimetableAppt.location"
-                class="flex justify-between text-xs"
-              >
-                <span class="text-gray-500">Clinic Branch:</span>
-                <span class="font-bold text-gray-900">{{ selectedTimetableAppt.location }}</span>
-              </div>
-              <div class="flex justify-between text-xs">
-                <span class="text-gray-500">Status:</span>
-                <span class="font-bold text-indigo-700 capitalize">{{
-                  selectedTimetableAppt.status
-                }}</span>
-              </div>
-            </div>
-
-            <div class="flex flex-col gap-2 pt-2">
+          <div
+            class="w-full max-w-md overflow-hidden rounded-3xl border border-gray-100 bg-white p-6 shadow-2xl"
+          >
+            <div class="mb-5 flex items-center justify-between">
+              <h3 class="text-lg font-black text-gray-900">Appointment Details</h3>
               <button
                 type="button"
-                @click="
-                  () => {
-                    const id = selectedTimetableAppt.id || selectedTimetableAppt.uuid
-                    selectedTimetableAppt = null
-                    goToConsultation(id)
-                  }
-                "
-                class="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-indigo-600 text-xs font-bold text-white shadow-xs hover:bg-indigo-700"
+                @click="selectedTimetableAppt = null"
+                class="rounded-xl p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
               >
                 <Icon
-                  name="material-symbols:edit-document-outline"
-                  class="text-base"
-                />
-                Open Clinical Consultation
-              </button>
-
-              <button
-                v-if="selectedTimetableAppt.conversation_uuid"
-                type="button"
-                @click="
-                  () => {
-                    const conv = selectedTimetableAppt.conversation_uuid
-                    selectedTimetableAppt = null
-                    goToChat(conv)
-                  }
-                "
-                class="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white text-xs font-bold text-gray-700 hover:bg-gray-50"
-              >
-                <Icon
-                  name="lets-icons:message-light"
+                  name="lucide:x"
                   class="text-lg"
                 />
-                Message Patient
               </button>
+            </div>
+
+            <div class="space-y-4 text-sm">
+              <div class="flex items-center gap-3">
+                <div
+                  class="flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-50 text-base font-bold text-indigo-700"
+                >
+                  {{ getInitials(selectedTimetableAppt.patientName) }}
+                </div>
+                <div>
+                  <h4 class="font-bold text-gray-900">{{ selectedTimetableAppt.patientName }}</h4>
+                  <p class="text-xs font-semibold text-red-600">
+                    {{ selectedTimetableAppt.info || 'Consultation' }}
+                  </p>
+                </div>
+              </div>
+
+              <div class="space-y-2 rounded-2xl border border-gray-100 bg-gray-50/80 p-3.5">
+                <div class="flex justify-between text-xs">
+                  <span class="text-gray-500">Scheduled Time:</span>
+                  <span class="font-bold text-gray-900">
+                    {{ selectedTimetableAppt.startTime }} - {{ selectedTimetableAppt.endTime }}
+                  </span>
+                </div>
+                <div
+                  v-if="selectedTimetableAppt.location"
+                  class="flex justify-between text-xs"
+                >
+                  <span class="text-gray-500">Clinic Branch:</span>
+                  <span class="font-bold text-gray-900">{{ selectedTimetableAppt.location }}</span>
+                </div>
+                <div class="flex justify-between text-xs">
+                  <span class="text-gray-500">Status:</span>
+                  <span class="font-bold text-indigo-700 capitalize">{{
+                    selectedTimetableAppt.status
+                  }}</span>
+                </div>
+              </div>
+
+              <div class="flex flex-col gap-2 pt-2">
+                <button
+                  type="button"
+                  @click="
+                    () => {
+                      const appt = selectedTimetableAppt
+                      selectedTimetableAppt = null
+                      promptIntakeScan(appt)
+                    }
+                  "
+                  class="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 text-xs font-bold text-indigo-700 shadow-xs hover:bg-indigo-100"
+                >
+                  <Icon
+                    name="lucide:camera"
+                    class="text-base"
+                  />
+                  Capture Intake Scan
+                </button>
+
+                <button
+                  type="button"
+                  @click="
+                    () => {
+                      const id = selectedTimetableAppt.id || selectedTimetableAppt.uuid
+                      selectedTimetableAppt = null
+                      goToConsultation(id)
+                    }
+                  "
+                  class="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-indigo-600 text-xs font-bold text-white shadow-xs hover:bg-indigo-700"
+                >
+                  <Icon
+                    name="material-symbols:edit-document-outline"
+                    class="text-base"
+                  />
+                  Open Clinical Consultation
+                </button>
+
+                <button
+                  v-if="selectedTimetableAppt.conversation_uuid"
+                  type="button"
+                  @click="
+                    () => {
+                      const conv = selectedTimetableAppt.conversation_uuid
+                      selectedTimetableAppt = null
+                      goToChat(conv)
+                    }
+                  "
+                  class="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white text-xs font-bold text-gray-700 hover:bg-gray-50"
+                >
+                  <Icon
+                    name="lets-icons:message-light"
+                    class="text-lg"
+                  />
+                  Message Patient
+                </button>
+              </div>
             </div>
           </div>
         </div>
-      </div>
-    </Transition>
-  </Teleport>
+      </Transition>
+    </Teleport>
+
+    <!-- Clinical Intake Scan Modal for Secretary Triage -->
+    <SecretaryIntakeScanModal
+      v-model="showIntakeScanModal"
+      :appointment="selectedApptForIntake"
+      @scan-attached="handleIntakeScanAttached"
+    />
   </div>
 </template>
 

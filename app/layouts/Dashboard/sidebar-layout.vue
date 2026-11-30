@@ -383,6 +383,11 @@
       ]
     },
     {
+      icon: 'lucide:camera',
+      label: 'Intake Scan',
+      to: '/secretary/scan'
+    },
+    {
       icon: 'lucide:pill',
       label: 'Medicine Library',
       to: '/secretary/medicines'

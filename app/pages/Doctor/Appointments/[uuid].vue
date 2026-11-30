@@ -8,6 +8,7 @@
   import { useDoctorSubscription } from '~/composables/useDoctorSubscription'
   import { toast } from 'vue-sonner'
   import PdfExportUpgradeModal from '~/components/App/Modal/PdfExportUpgradeModal.vue'
+  import DoctorScanDrawer from '~/components/DoctorSideComponents/DoctorScanDrawer.vue'
 
   definePageMeta({
     layout: 'dashboard-sidebar-layout'
@@ -159,15 +160,23 @@
   const exceptionCategory = ref('patient_refusal')
   const exceptionReason = ref('')
 
+  // In-Consultation Scanner Drawer State
+  const showScanDrawer = ref(false)
+  const showImageZoomModal = ref(false)
+  const zoomImageUrl = ref('')
+
+  const openImageModal = (url: string) => {
+    zoomImageUrl.value = url
+    showImageZoomModal.value = true
+  }
+
   const handleStartInClinicScan = () => {
-    resetScanner()
-    appointmentUuid.value = uuid
-    const pUuid = appointment.value?.patient_uuid || appointment.value?.patient?.uuid
-    if (pUuid) {
-      patientUuid.value = pUuid
-    }
-    saveActiveDiagnosisState()
-    navigateTo('/Doctor/Scan')
+    showScanDrawer.value = true
+  }
+
+  const handleScanCompleted = async () => {
+    showScanDrawer.value = false
+    await fetchAppointments()
   }
 
   const handleOpenExceptionModal = () => {
@@ -261,18 +270,25 @@
               Pending Request
             </AppBadge>
             <AppBadge
-              v-else-if="isScanRequirementSatisfied"
+              v-else-if="hasInClinicScan"
               color="success"
               size="sm"
             >
-              Scan Gate Satisfied
+              In-Clinic Scan Attached
+            </AppBadge>
+            <AppBadge
+              v-else-if="hasHomeContextScan"
+              color="primary"
+              size="sm"
+            >
+              Home Scan Available
             </AppBadge>
             <AppBadge
               v-else
-              color="danger"
+              color="gray"
               size="sm"
             >
-              In-Clinic Scan Required
+              Clinical Exam (Scan Optional)
             </AppBadge>
           </div>
           <p class="text-gray-500">
@@ -345,7 +361,7 @@
           <span>{{ isDownloadingPdf ? 'Exporting...' : 'Export Clinical Report (PDF)' }}</span>
           <span
             v-if="isExportLocked"
-            class="ml-0.5 inline-flex items-center rounded-md border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[9px] font-black tracking-wider text-primary"
+            class="text-primary ml-0.5 inline-flex items-center rounded-md border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[9px] font-black tracking-wider"
           >
             PRO
           </span>
@@ -425,7 +441,7 @@
                     ? 'text-emerald-700'
                     : hasScanException
                       ? 'text-amber-700'
-                      : 'text-rose-600'
+                      : 'text-gray-500'
                 "
               >
                 {{
@@ -433,7 +449,7 @@
                     ? 'In-Clinic Attached'
                     : hasScanException
                       ? 'Exception Documented'
-                      : 'Required'
+                      : 'Optional'
                 }}
               </span>
             </div>
@@ -442,10 +458,10 @@
       </div>
 
       <!-- ═════════════════════════════════════════════════════════════
-           Consultation Scan Gate Card: Mandatory In-Clinic Verification
+           Unified Clinical Imaging Hub: Assistive & Non-Blocking
            ═════════════════════════════════════════════════════════════ -->
       <div class="space-y-4">
-        <!-- Case A: In-Clinic Scan Attached -->
+        <!-- Case A: In-Clinic or Secretary Intake Scan Attached -->
         <div
           v-if="hasInClinicScan"
           class="relative overflow-hidden rounded-3xl border border-emerald-100 bg-linear-to-br from-emerald-50/70 via-white to-teal-50/30 p-5 shadow-xs transition-all sm:p-6"
@@ -453,7 +469,9 @@
           <div class="relative flex items-start gap-3.5 sm:gap-4">
             <div
               v-if="appointment.in_clinic_diagnosis?.image_path"
-              class="h-14 w-14 shrink-0 overflow-hidden rounded-2xl border-2 border-emerald-200/80 bg-white shadow-2xs sm:h-16 sm:w-16"
+              class="h-16 w-16 shrink-0 cursor-pointer overflow-hidden rounded-2xl border-2 border-emerald-200/80 bg-white shadow-2xs transition-all hover:scale-105 sm:h-20 sm:w-20"
+              @click="openImageModal(getStorageUrl(appointment.in_clinic_diagnosis.image_path))"
+              title="Click to view full photo"
             >
               <img
                 :src="getStorageUrl(appointment.in_clinic_diagnosis.image_path)"
@@ -462,33 +480,40 @@
             </div>
             <div
               v-else
-              class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-emerald-200/80 bg-emerald-100/80 text-emerald-700 shadow-2xs sm:h-12 sm:w-12"
+              class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-emerald-200/80 bg-emerald-100/80 text-emerald-700 shadow-2xs"
             >
               <Icon
                 name="lucide:check-circle-2"
-                class="text-xl sm:text-2xl"
+                class="text-2xl"
               />
             </div>
 
             <div class="min-w-0 flex-1 space-y-2">
               <div class="flex flex-wrap items-center gap-2">
                 <h3 class="text-sm font-bold tracking-tight text-gray-900 sm:text-base">
-                  In-Clinic Consultation Scan Verified
+                  Clinical Lesion Scan Verified
                 </h3>
                 <span
                   class="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-emerald-700 uppercase"
                 >
                   <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
-                  Official Consultation Scan
+                  Active Consultation Scan
+                </span>
+                <span
+                  v-if="appointment.in_clinic_diagnosis?.confidence"
+                  class="rounded-full bg-emerald-100/80 px-2 py-0.5 text-[10px] font-bold text-emerald-800"
+                >
+                  {{ Math.round(Number(appointment.in_clinic_diagnosis.confidence) * 100) }}% AI
+                  Confidence
                 </span>
               </div>
 
               <p class="text-xs leading-relaxed text-gray-600 sm:text-[13px]">
-                Clinical scan captured during face-to-face consultation. Verified diagnosis:
+                Pre-loaded clinical finding:
                 <strong class="font-bold text-gray-900">{{
                   appointment.in_clinic_diagnosis?.label || appointment.info
                 }}</strong
-                >.
+                >. Automatically referenced in clinical notes.
               </p>
 
               <div class="pt-1">
@@ -503,174 +528,132 @@
                     name="lucide:camera"
                     class="text-sm text-emerald-600"
                   />
-                  <span>Capture Additional Scan</span>
+                  <span>Add / Retake Scan</span>
                 </AppButton>
               </div>
             </div>
           </div>
         </div>
 
-        <!-- Case B: Clinical Scan Exception Documented -->
+        <!-- Case B: Patient Pre-Consultation Home Scan (Context Only) -->
         <div
-          v-else-if="hasScanException"
-          class="relative overflow-hidden rounded-3xl border border-amber-100 bg-linear-to-br from-amber-50/70 via-white to-orange-50/30 p-5 shadow-xs transition-all sm:p-6"
+          v-else-if="hasHomeContextScan"
+          class="relative overflow-hidden rounded-3xl border border-indigo-100 bg-linear-to-br from-indigo-50/70 via-white to-blue-50/30 p-5 shadow-xs transition-all sm:p-6"
         >
           <div class="relative flex items-start gap-3.5 sm:gap-4">
             <div
-              class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-amber-200/80 bg-amber-100/80 text-amber-700 shadow-2xs sm:h-12 sm:w-12"
+              v-if="appointment.diagnosis?.image_path"
+              class="h-16 w-16 shrink-0 cursor-pointer overflow-hidden rounded-2xl border-2 border-indigo-200/80 bg-white shadow-2xs transition-all hover:scale-105 sm:h-20 sm:w-20"
+              @click="openImageModal(getStorageUrl(appointment.diagnosis.image_path))"
+              title="Click to view full photo"
+            >
+              <img
+                :src="getStorageUrl(appointment.diagnosis.image_path)"
+                class="h-full w-full object-cover"
+              />
+            </div>
+            <div
+              v-else
+              class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-indigo-200/80 bg-indigo-100/80 text-indigo-700 shadow-2xs"
             >
               <Icon
-                name="lucide:shield-alert"
-                class="text-xl sm:text-2xl"
+                name="lucide:info"
+                class="text-2xl"
               />
             </div>
 
             <div class="min-w-0 flex-1 space-y-2">
               <div class="flex flex-wrap items-center gap-2">
                 <h3 class="text-sm font-bold tracking-tight text-gray-900 sm:text-base">
-                  Clinical Scan Exception Documented
+                  Patient Pre-Consultation Home Scan
                 </h3>
                 <span
-                  class="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-amber-800 uppercase"
+                  class="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-indigo-700 uppercase"
                 >
-                  <span class="h-1.5 w-1.5 rounded-full bg-amber-500"></span>
-                  {{ formatExceptionCategory(appointment.scan_exception_category) }}
+                  Context Reference
+                </span>
+                <span
+                  v-if="appointment.diagnosis?.confidence"
+                  class="rounded-full bg-indigo-100/80 px-2 py-0.5 text-[10px] font-bold text-indigo-800"
+                >
+                  {{ Math.round(Number(appointment.diagnosis.confidence) * 100) }}% AI Confidence
                 </span>
               </div>
 
-              <p class="text-xs leading-relaxed text-gray-700 sm:text-[13px]">
-                <span class="font-bold text-gray-900">Authorized Rationale:</span>
-                "{{ appointment.scan_exception_reason }}"
+              <p class="text-xs leading-relaxed text-gray-600 sm:text-[13px]">
+                Patient captured a self-assessment photo prior to consultation:
+                <strong class="font-bold text-gray-900">{{
+                  appointment.diagnosis?.label || appointment.info
+                }}</strong
+                >. You may use this finding directly or capture an in-clinic scan.
               </p>
 
               <div class="pt-1">
                 <AppButton
-                  variant="unstyled"
-                  size="unstyled"
-                  rounded="unstyled"
-                  class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-amber-200/90 bg-white px-3.5 py-1.5 text-xs font-bold text-amber-800 shadow-2xs transition-all hover:bg-amber-50 active:scale-95"
-                  @click="handleStartInClinicScan"
-                >
-                  <Icon
-                    name="lucide:camera"
-                    class="text-sm text-amber-600"
-                  />
-                  <span>Perform In-Clinic Scan Now</span>
-                </AppButton>
-              </div>
-
-              <p class="text-[11px] font-medium text-gray-400">
-                Exception granted per protocol. Consultation can proceed to completion.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <!-- Case C: Mandatory In-Clinic Scan Required -->
-        <div
-          v-else
-          class="relative overflow-hidden rounded-3xl border border-rose-100 bg-linear-to-br from-rose-50/70 via-white to-amber-50/30 p-5 shadow-xs transition-all sm:p-6"
-        >
-          <!-- Subtle decorative ambient glow -->
-          <div
-            class="pointer-events-none absolute -top-12 -right-12 h-36 w-36 rounded-full bg-rose-200/20 blur-2xl"
-          ></div>
-
-          <div class="relative flex items-start gap-3.5 sm:gap-4">
-            <!-- Icon Squircle -->
-            <div
-              class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-rose-200/80 bg-rose-100/80 text-rose-600 shadow-2xs sm:h-12 sm:w-12"
-            >
-              <Icon
-                name="lucide:scan-face"
-                class="text-xl sm:text-2xl"
-              />
-            </div>
-
-            <div class="min-w-0 flex-1 space-y-2">
-              <!-- Header Row -->
-              <div class="flex flex-wrap items-center gap-2">
-                <h3 class="text-sm font-bold tracking-tight text-gray-900 sm:text-base">
-                  In-Clinic Consultation Scan Required
-                </h3>
-                <span
-                  class="inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-rose-700 uppercase"
-                >
-                  <span class="relative flex h-1.5 w-1.5">
-                    <span
-                      class="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-400 opacity-75"
-                    ></span>
-                    <span class="relative inline-flex h-1.5 w-1.5 rounded-full bg-rose-500"></span>
-                  </span>
-                  Action Required
-                </span>
-              </div>
-
-              <!-- Body Description -->
-              <p class="text-xs leading-relaxed text-gray-600 sm:text-[13px]">
-                Every face-to-face consultation requires a verified in-clinic scan prior to
-                completion. Pre-consultation home scans provide historical context only.
-              </p>
-
-              <!-- Actions: Positioned naturally under text -->
-              <div class="flex flex-wrap items-center gap-2.5 pt-1">
-                <AppButton
                   variant="solid"
                   size="sm"
-                  class="bg-primary hover:bg-primary/90 text-primary-foreground shadow-primary/20 flex cursor-pointer items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold shadow-sm transition-all hover:shadow-md active:scale-95"
+                  class="flex cursor-pointer items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-indigo-700 hover:shadow-sm active:scale-95"
                   @click="handleStartInClinicScan"
                 >
                   <Icon
                     name="lucide:camera"
                     class="text-sm"
                   />
-                  <span>Capture In-Clinic Scan</span>
-                </AppButton>
-
-                <AppButton
-                  variant="unstyled"
-                  size="unstyled"
-                  rounded="unstyled"
-                  class="flex cursor-pointer items-center gap-1.5 rounded-xl border border-gray-200/90 bg-white px-3.5 py-2 text-xs font-bold text-gray-700 shadow-2xs transition-all hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900 active:scale-95"
-                  @click="handleOpenExceptionModal"
-                >
-                  <Icon
-                    name="lucide:file-text"
-                    class="text-sm text-gray-500"
-                  />
-                  <span>Document Exception</span>
+                  <span>Capture In-Clinic Scan (Optional)</span>
                 </AppButton>
               </div>
-
-              <p class="text-[11px] font-medium text-gray-400">
-                If the patient declines or scanning is clinically infeasible, document an authorized
-                exception above.
-              </p>
             </div>
           </div>
         </div>
 
-        <!-- Informational Context: Pre-Consultation Home Scan -->
+        <!-- Case C: Clinical Examination (Scan Optional) -->
         <div
-          v-if="hasHomeContextScan"
-          class="flex items-start gap-4 rounded-2xl border border-gray-200 bg-white p-4 text-xs shadow-xs"
+          v-else
+          class="relative overflow-hidden rounded-3xl border border-gray-200/80 bg-linear-to-br from-gray-50/70 via-white to-gray-50/30 p-5 shadow-xs transition-all sm:p-6"
         >
-          <div
-            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gray-100 text-gray-500"
-          >
-            <Icon
-              name="lucide:info"
-              size="16"
-            />
-          </div>
-          <div class="space-y-0.5">
-            <span class="font-bold text-gray-900"
-              >Pre-Consultation Self-Assessment (Context Only)</span
+          <div class="relative flex items-start gap-3.5 sm:gap-4">
+            <div
+              class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-gray-200 bg-gray-100 text-gray-600 shadow-2xs sm:h-12 sm:w-12"
             >
-            <p class="text-[11px] text-gray-500">
-              The patient captured a home scan prior to this appointment. This is retained in the
-              patient's record as historical reference.
-            </p>
+              <Icon
+                name="lucide:camera"
+                class="text-xl sm:text-2xl"
+              />
+            </div>
+
+            <div class="min-w-0 flex-1 space-y-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <h3 class="text-sm font-bold tracking-tight text-gray-900 sm:text-base">
+                  Clinical Examination
+                </h3>
+                <span
+                  class="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-gray-100 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-gray-600 uppercase"
+                >
+                  Scan Optional
+                </span>
+              </div>
+
+              <p class="text-xs leading-relaxed text-gray-600 sm:text-[13px]">
+                No lesion photo attached for this encounter. You can proceed directly with physical
+                examination and clinical notes, or capture an in-clinic scan if needed.
+              </p>
+
+              <div class="flex flex-wrap items-center gap-2.5 pt-1">
+                <AppButton
+                  variant="unstyled"
+                  size="unstyled"
+                  rounded="unstyled"
+                  class="flex cursor-pointer items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-bold text-indigo-700 shadow-2xs transition-all hover:bg-indigo-100 active:scale-95"
+                  @click="handleStartInClinicScan"
+                >
+                  <Icon
+                    name="lucide:camera"
+                    class="text-sm text-indigo-600"
+                  />
+                  <span>Capture In-Clinic Scan (Optional)</span>
+                </AppButton>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -810,5 +793,42 @@
 
     <!-- PDF Export Feature Upgrade Modal -->
     <PdfExportUpgradeModal v-model="showExportUpgradeModal" />
+
+    <!-- In-Consultation Lesion Scan Drawer (Zero Navigation Friction) -->
+    <DoctorScanDrawer
+      v-model="showScanDrawer"
+      :appointment-uuid="uuid"
+      :patient-uuid="appointment?.patient_uuid || appointment?.patient?.uuid"
+      :patient-name="appointment?.doctor"
+      @scan-completed="handleScanCompleted"
+    />
+
+    <!-- Clinical Image Zoom Preview Modal -->
+    <Teleport to="body">
+      <div
+        v-if="showImageZoomModal"
+        class="fixed inset-0 z-[140] flex items-center justify-center bg-black/85 p-4 backdrop-blur-xs"
+        @click.self="showImageZoomModal = false"
+      >
+        <div
+          class="relative max-h-[90vh] max-w-4xl overflow-hidden rounded-3xl bg-black shadow-2xl"
+        >
+          <button
+            type="button"
+            @click="showImageZoomModal = false"
+            class="absolute top-4 right-4 z-10 rounded-full bg-black/60 p-2 text-white hover:bg-black/90"
+          >
+            <Icon
+              name="lucide:x"
+              class="text-xl"
+            />
+          </button>
+          <img
+            :src="zoomImageUrl"
+            class="max-h-[85vh] w-auto object-contain"
+          />
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>
