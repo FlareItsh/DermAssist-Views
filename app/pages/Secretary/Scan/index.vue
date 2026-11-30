@@ -1,5 +1,5 @@
 <script setup lang="ts">
-  import { ref, computed, onMounted, onUnmounted } from 'vue'
+  import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
   import { useAppointments } from '~/composables/useAppointments'
   import { useDiagnosis } from '~/composables/useDiagnosis'
   import { useScanQuota } from '~/composables/useScanQuota'
@@ -9,7 +9,7 @@
     layout: 'dashboard-sidebar-layout'
   })
 
-  const { todayAppointments, fetchAppointments } = useAppointments()
+  const { appointments, todayAppointments, fetchAppointments } = useAppointments()
 
   const {
     currentDiagnosis,
@@ -29,6 +29,15 @@
   const updateViewport = () => {
     isMobile.value = window.innerWidth < 1024
   }
+
+  // Bidirectional sync: keep top dropdown aligned with active diagnosis appointmentUuid
+  watch(
+    () => appointmentUuid.value,
+    val => {
+      selectedAppointmentId.value = val || ''
+    },
+    { immediate: true }
+  )
 
   onMounted(async () => {
     updateViewport()
@@ -57,6 +66,13 @@
     )
   })
 
+  const currentEncounterAppt = computed(() => {
+    if (!appointmentUuid.value) return null
+    return appointments.value.find(
+      a => a.uuid === appointmentUuid.value || String(a.id) === appointmentUuid.value
+    )
+  })
+
   const handleSelectAppointment = (event: Event) => {
     const target = event.target as HTMLSelectElement
     const selectedUuid = target.value
@@ -69,7 +85,7 @@
       return
     }
 
-    const appt = todayAppointments.value.find(
+    const appt = appointments.value.find(
       a => a.uuid === selectedUuid || String(a.id) === selectedUuid
     )
     if (appt) {
@@ -89,24 +105,79 @@
 
 <template>
   <div class="h-full min-h-0 w-full p-2 sm:p-4">
-    <!-- Top Action Bar: Appointment Selector for Reception -->
+    <!-- Top Action Bar: Encounter Banner & Selector -->
     <div
-      class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-xs"
+      class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-white p-3.5 shadow-xs sm:p-4"
     >
       <div class="flex items-center gap-3">
-        <div
-          class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600"
+        <!-- Back to Appointments Button -->
+        <AppButton
+          variant="ghost"
+          size="sm"
+          class="rounded-xl border border-gray-200 bg-gray-50/80 px-3 py-2 text-xs font-bold text-gray-700 hover:bg-gray-100"
+          @click="navigateTo('/Secretary/Appointments')"
         >
           <Icon
-            name="lucide:camera"
-            class="text-xl"
+            name="lucide:arrow-left"
+            class="mr-1.5 text-sm text-gray-500"
           />
+          <span>Appointments</span>
+        </AppButton>
+
+        <div
+          v-if="currentEncounterAppt"
+          class="flex items-center gap-2.5 rounded-xl border border-indigo-100 bg-indigo-50/70 px-3 py-1.5"
+        >
+          <div
+            class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-xs font-bold text-white"
+          >
+            <Icon
+              name="lucide:user"
+              class="text-sm"
+            />
+          </div>
+          <div>
+            <div class="flex items-center gap-1.5">
+              <span class="text-xs font-bold text-gray-900">
+                {{
+                  currentEncounterAppt.patient
+                    ? `${currentEncounterAppt.patient.first_name} ${currentEncounterAppt.patient.last_name}`
+                    : currentEncounterAppt.doctor || 'Patient'
+                }}
+              </span>
+              <span
+                class="py-0.2 rounded bg-indigo-200/60 px-1.5 text-[10px] font-bold text-indigo-800"
+              >
+                {{ currentEncounterAppt.time }}
+              </span>
+            </div>
+            <p class="text-[11px] text-gray-500">
+              Condition:
+              <span class="font-medium text-gray-700">{{
+                currentEncounterAppt.info || 'Not specified'
+              }}</span>
+            </p>
+          </div>
         </div>
-        <div>
-          <h1 class="text-base font-bold text-gray-900 sm:text-lg">Reception Triage Scanner</h1>
-          <p class="text-xs text-gray-500">
-            Capture pre-consultation skin lesion photos for today's arriving patients.
-          </p>
+
+        <div
+          v-else
+          class="flex items-center gap-2"
+        >
+          <div
+            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600"
+          >
+            <Icon
+              name="lucide:camera"
+              class="text-lg"
+            />
+          </div>
+          <div>
+            <h1 class="text-sm font-bold text-gray-900 sm:text-base">Reception Triage Scanner</h1>
+            <p class="text-[11px] text-gray-500">
+              Pre-consultation lesion photography for arriving patients.
+            </p>
+          </div>
         </div>
       </div>
 
@@ -115,13 +186,13 @@
           for="appointment-select"
           class="text-xs font-bold text-gray-700"
         >
-          Assign To:
+          {{ currentEncounterAppt ? 'Switch Patient:' : 'Select Encounter:' }}
         </label>
         <select
           id="appointment-select"
           :value="selectedAppointmentId"
           @change="handleSelectAppointment"
-          class="rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs font-medium text-gray-800 outline-none focus:border-indigo-400 focus:bg-white focus:ring-2 focus:ring-indigo-100"
+          class="rounded-xl border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs font-medium text-gray-800 outline-none focus:border-indigo-400 focus:bg-white focus:ring-2 focus:ring-indigo-100"
         >
           <option value="">-- General Walk-in (Unassigned) --</option>
           <option
@@ -129,7 +200,12 @@
             :key="appt.uuid || appt.id"
             :value="appt.uuid || appt.id"
           >
-            {{ appt.doctor }} • {{ appt.time }} ({{ appt.info }})
+            {{
+              appt.patient
+                ? `${appt.patient.first_name} ${appt.patient.last_name}`
+                : appt.doctor || 'Patient'
+            }}
+            • {{ appt.time }} ({{ appt.info }})
           </option>
         </select>
 
@@ -137,13 +213,13 @@
           v-if="isScanned"
           type="button"
           @click="startNextIntake"
-          class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-bold text-gray-700 shadow-2xs hover:bg-gray-50 active:scale-95"
+          class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-1.5 text-xs font-bold text-gray-700 shadow-2xs hover:bg-gray-50 active:scale-95"
         >
           <Icon
             name="lucide:rotate-ccw"
             class="text-sm text-gray-500"
           />
-          <span>Start Next Intake</span>
+          <span>Scan Next Patient</span>
         </button>
       </div>
     </div>
@@ -157,10 +233,10 @@
         </ClientOnly>
       </div>
 
-      <!-- Right: AI Findings & Assessment Summary -->
+      <!-- Right: AI Findings & Assessment Summary (Secretary Role) -->
       <div class="flex h-full min-h-0 w-full shrink-0 flex-col lg:w-[380px] xl:w-[440px]">
         <ClientOnly>
-          <AppDiagnosisFindingsSummary role="doctor" />
+          <AppDiagnosisFindingsSummary role="secretary" />
         </ClientOnly>
       </div>
     </div>

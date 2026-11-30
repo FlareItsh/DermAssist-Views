@@ -12,7 +12,7 @@
   import { toast } from 'vue-sonner'
 
   interface Props {
-    role?: 'patient' | 'doctor'
+    role?: 'patient' | 'doctor' | 'secretary'
   }
 
   const props = withDefaults(defineProps<Props>(), {
@@ -86,6 +86,8 @@
     return cat.charAt(0).toUpperCase() + cat.slice(1)
   }
 
+  const isClinicalRole = computed(() => props.role === 'doctor' || props.role === 'secretary')
+
   const hasPatient = computed(
     () =>
       props.role === 'patient' ||
@@ -108,10 +110,10 @@
       )
     }
     if (isNoneState.value) return 'Non-Skin/No Skin Disease Detected. Scan skin to proceed.'
-    if (props.role !== 'doctor' && isHealthyState.value) {
+    if (props.role === 'patient' && isHealthyState.value) {
       return 'Healthy skin detected. No disease present.'
     }
-    if (props.role === 'doctor' && !hasPatient.value) return 'Please select or register a patient'
+    if (isClinicalRole.value && !hasPatient.value) return 'Please select or register a patient'
     return null
   })
 
@@ -119,7 +121,7 @@
     if (isTechnicalFailure.value) return false
     if (!currentDiagnosis.value || !isScanned.value || isNoneState.value) return false
 
-    if (props.role === 'doctor') {
+    if (isClinicalRole.value) {
       return hasPatient.value
     }
     return !isHealthyState.value
@@ -155,8 +157,60 @@
     }
   }
 
+  const handleSecretaryScanNext = () => {
+    resetScanner()
+    if (import.meta.client) {
+      try {
+        localStorage.removeItem('dermassist_active_diagnosis')
+      } catch (e) {}
+    }
+    appointmentUuid.value = null
+    patientUuid.value = null
+    navigateTo('/Secretary/Scan')
+    toast.info('Scanner cleared for next patient.')
+  }
+
   const handleProceed = async () => {
     if (canProceed.value) {
+      if (props.role === 'secretary') {
+        try {
+          const diagUuid = (currentDiagnosis.value as any)?.uuid || currentDiagnosis.value?.id
+          if (diagUuid) {
+            const isValidUuid = (val?: string | null) =>
+              !!val && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val)
+
+            if (
+              isValidUuid(patientUuid.value) &&
+              !pendingPatientRegistration.value &&
+              patientUuid.value !== 'pending_new_patient' &&
+              patientUuid.value !== 'walk_in_guest'
+            ) {
+              await diagnosisService
+                .update(String(diagUuid), { patient_uuid: patientUuid.value })
+                .catch(() => {})
+            }
+
+            if (appointmentUuid.value) {
+              await appointmentService
+                .attachInClinicScan(appointmentUuid.value, String(diagUuid))
+                .catch(() => {})
+            }
+          }
+          if (import.meta.client) {
+            try {
+              localStorage.removeItem('dermassist_active_diagnosis')
+            } catch (e) {}
+          }
+          toast.success('Intake scan attached successfully! Ready for doctor consultation.')
+          resetScanner()
+          navigateTo('/Secretary/Appointments')
+        } catch (secErr) {
+          console.error('Failed to complete secretary intake scan:', secErr)
+          toast.error('Failed to save intake scan. Please try again.')
+        }
+        return
+      }
+
       if (props.role === 'doctor') {
         try {
           if ((currentDiagnosis.value as any).uuid || currentDiagnosis.value.id) {
@@ -189,7 +243,7 @@
         navigateTo('/Patient/Scan/Results')
       }
     } else {
-      if (props.role === 'doctor' && !hasPatient.value) {
+      if (isClinicalRole.value && !hasPatient.value) {
         toast.error('Please assign or register a patient to proceed')
         isPatientModalOpen.value = true
         return
@@ -280,7 +334,7 @@
   // Fetch doctor-registered patients
   const doctorRegisteredPatients = ref<any[]>([])
   const loadDoctorPatients = async () => {
-    if (props.role !== 'doctor') return
+    if (!isClinicalRole.value) return
     try {
       const res = await userService.listDoctorPatients({ per_page: 100 })
       doctorRegisteredPatients.value = (res?.data ?? res ?? []).map((p: any) => ({
@@ -293,7 +347,7 @@
   }
 
   onMounted(() => {
-    if (props.role === 'doctor') {
+    if (isClinicalRole.value) {
       loadDoctorPatients()
       fetchAppointments()
     }
@@ -347,7 +401,7 @@
       const patientName =
         patient.first_name && patient.last_name
           ? `${patient.first_name} ${patient.last_name}`
-          : appt.doctor && props.role === 'doctor'
+          : appt.doctor && isClinicalRole.value
             ? appt.doctor
             : 'Patient'
 
@@ -804,12 +858,12 @@
               Object.keys(currentDiagnosis.questionnaire_answers).length > 0)
           "
           :diagnosis="currentDiagnosis"
-          :allow-retake="props.role !== 'doctor'"
+          :allow-retake="props.role === 'patient'"
           @retake="openQuestionnaireModal"
         />
 
         <div
-          v-else-if="props.role !== 'doctor' && isScanned && canRefineDiagnosis"
+          v-else-if="props.role === 'patient' && isScanned && canRefineDiagnosis"
           class="border-primary/20 from-primary/5 via-card to-primary/10 relative overflow-hidden rounded-2xl border bg-gradient-to-br p-4 shadow-xs"
         >
           <div class="flex items-start gap-3">
@@ -877,7 +931,7 @@
           <div class="group flex flex-col gap-1">
             <p class="text-md text-foreground font-semibold">Patient / Appointment:</p>
             <div
-              v-if="props.role === 'doctor'"
+              v-if="isClinicalRole"
               class="mt-2"
             >
               <div
@@ -1990,7 +2044,64 @@
         </div>
       </div>
 
-      <div class="flex w-full justify-between">
+      <!-- Secretary Action Bar -->
+      <div
+        v-if="props.role === 'secretary'"
+        class="flex w-full items-center justify-between gap-3"
+      >
+        <AppButton
+          variant="unstyled"
+          size="unstyled"
+          rounded="unstyled"
+          @click="handleTriggerDiscard"
+          class="flex h-12 w-12 items-center justify-center rounded-2xl border border-gray-200 bg-white text-gray-500 shadow-2xs transition-all hover:bg-red-50 hover:text-red-600 active:scale-95"
+          title="Discard Scan"
+        >
+          <Icon
+            name="iconamoon:trash-light"
+            class="text-2xl"
+          />
+        </AppButton>
+
+        <div class="flex items-center gap-2">
+          <AppButton
+            v-if="isScanned"
+            variant="unstyled"
+            size="unstyled"
+            rounded="unstyled"
+            @click="handleSecretaryScanNext"
+            class="flex items-center gap-1.5 rounded-2xl border border-gray-200 bg-white px-4 py-3 text-xs font-bold text-gray-700 shadow-2xs transition-all hover:bg-gray-50 active:scale-95"
+          >
+            <Icon
+              name="lucide:rotate-ccw"
+              class="text-sm text-gray-500"
+            />
+            <span>Scan Next Patient</span>
+          </AppButton>
+
+          <AppButton
+            variant="unstyled"
+            size="unstyled"
+            rounded="unstyled"
+            @click="handleProceed"
+            :disabled="!canProceed"
+            :class="{ 'cursor-not-allowed opacity-40 grayscale': !canProceed }"
+            class="flex items-center gap-2 rounded-2xl bg-emerald-600 px-5 py-3 text-xs font-bold text-white shadow-sm transition-all hover:bg-emerald-700 active:scale-95 sm:text-sm"
+          >
+            <Icon
+              name="lucide:check-circle-2"
+              class="text-base"
+            />
+            <span>Save &amp; Return to Appointments</span>
+          </AppButton>
+        </div>
+      </div>
+
+      <!-- Doctor / Patient Action Bar -->
+      <div
+        v-else
+        class="flex w-full justify-between"
+      >
         <AppButton
           variant="unstyled"
           size="unstyled"

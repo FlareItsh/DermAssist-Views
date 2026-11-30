@@ -4,7 +4,6 @@
   import { conversationService } from '~/api/conversation/ConversationService'
   import { parseAppointmentDateTime } from '~/composables/useAppointments'
   import { toast } from 'vue-sonner'
-  import SecretaryIntakeScanModal from '~/components/App/Modal/SecretaryIntakeScanModal.vue'
 
   definePageMeta({
     layout: 'dashboard-sidebar-layout'
@@ -70,17 +69,11 @@
     pendingAcceptAppt.value = null
   }
 
-  // Triage Intake Scan Modal
-  const showIntakeScanModal = ref(false)
-  const selectedApptForIntake = ref<any | null>(null)
-
-  const promptIntakeScan = (appt: any) => {
-    selectedApptForIntake.value = appt
-    showIntakeScanModal.value = true
-  }
-
-  const handleIntakeScanAttached = async () => {
-    await fetchAppointments()
+  // Triage Intake Scan Navigation to Dedicated Page
+  const goToIntakeScan = (appt: any) => {
+    const apptUuid = appt.uuid || appt.id
+    const patientUuid = appt.patient_uuid || appt.patient?.uuid || ''
+    navigateTo(`/Secretary/Scan?appointment_uuid=${apptUuid}&patient_uuid=${patientUuid}`)
   }
 
   // Pending Booking Actions (Accept / Reject)
@@ -1454,25 +1447,35 @@
               </template>
 
               <!-- Clinical Intake Scan Button -->
-              <button
-                v-if="appt.in_clinic_diagnosis_id || appt.in_clinic_diagnosis"
-                type="button"
-                @click="promptIntakeScan(appt)"
-                class="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-xs font-bold text-emerald-700 shadow-xs transition hover:bg-emerald-100 active:scale-95"
-                title="Intake scan attached - click to view or re-scan"
-              >
-                <Icon
-                  name="lucide:check-circle-2"
-                  class="text-sm text-emerald-600"
-                />
-                <span>Intake Scanned</span>
-              </button>
+              <template v-if="appt.in_clinic_diagnosis_id || appt.in_clinic_diagnosis">
+                <span
+                  class="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-xs font-bold text-emerald-700 shadow-xs"
+                >
+                  <Icon
+                    name="lucide:check-circle-2"
+                    class="text-sm text-emerald-600"
+                  />
+                  <span>Intake Scanned</span>
+                </span>
+                <button
+                  type="button"
+                  @click="goToIntakeScan(appt)"
+                  class="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 text-xs font-bold text-gray-700 shadow-xs transition hover:bg-gray-50 active:scale-95"
+                  title="Retake or capture an additional intake scan"
+                >
+                  <Icon
+                    name="lucide:camera"
+                    class="text-sm text-gray-500"
+                  />
+                  <span>Retake Scan</span>
+                </button>
+              </template>
               <button
                 v-else
                 type="button"
-                @click="promptIntakeScan(appt)"
-                class="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 text-xs font-bold text-indigo-700 shadow-xs transition hover:bg-indigo-100 active:scale-95"
-                title="Capture clinical intake scan at reception"
+                @click="goToIntakeScan(appt)"
+                class="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 text-xs font-bold text-indigo-700 shadow-xs transition hover:bg-indigo-100 active:scale-95"
+                title="Capture clinical intake scan on dedicated scan page"
               >
                 <Icon
                   name="lucide:camera"
@@ -1792,7 +1795,7 @@
                     () => {
                       const appt = selectedTimetableAppt
                       selectedTimetableAppt = null
-                      promptIntakeScan(appt)
+                      goToIntakeScan(appt)
                     }
                   "
                   class="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 text-xs font-bold text-indigo-700 shadow-xs hover:bg-indigo-100"
@@ -1801,7 +1804,13 @@
                     name="lucide:camera"
                     class="text-base"
                   />
-                  Capture Intake Scan
+                  <span>
+                    {{
+                      selectedTimetableAppt.in_clinic_diagnosis_id
+                        ? 'Retake Intake Scan'
+                        : 'Capture Intake Scan'
+                    }}
+                  </span>
                 </button>
 
                 <button
@@ -1846,13 +1855,6 @@
         </div>
       </Transition>
     </Teleport>
-
-    <!-- Clinical Intake Scan Modal for Secretary Triage -->
-    <SecretaryIntakeScanModal
-      v-model="showIntakeScanModal"
-      :appointment="selectedApptForIntake"
-      @scan-attached="handleIntakeScanAttached"
-    />
   </div>
 </template>
 
