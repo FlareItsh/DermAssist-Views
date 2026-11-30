@@ -55,6 +55,18 @@
   )
 
   const handleSkipScanFromGate = () => {
+    const isValidApptUuid =
+      !!appointmentUuid.value &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(appointmentUuid.value)
+
+    if (isValidApptUuid) {
+      isManualAssessment.value = false
+      isProceededToResults.value = false
+      saveActiveDiagnosisState()
+      navigateTo(`/Doctor/Appointments/${appointmentUuid.value}`)
+      return
+    }
+
     if (patientUuid.value || pendingPatientRegistration.value) {
       isManualAssessment.value = true
       isProceededToResults.value = true

@@ -31,8 +31,13 @@
   const patientAge = ref<string | number | null>(null)
   const { getStorageUrl } = useStorage()
   const { appointments, pendingAppointments, declinedAppointments } = useAppointments()
-  const { patientUuid, pendingPatientRegistration, currentDiagnosis, saveActiveDiagnosisState } =
-    useDiagnosis()
+  const {
+    patientUuid,
+    pendingPatientRegistration,
+    currentDiagnosis,
+    previewImage,
+    saveActiveDiagnosisState
+  } = useDiagnosis()
   const { selectedDoctorUuid, clearSelection } = useDoctorSelection()
   const { generatePin, generateTemporaryPassword, copyToClipboard } = usePasswordGenerator()
   const showNewAccountPassword = ref(false)
@@ -162,9 +167,52 @@
 
   const isReferenceViewerOpen = ref(false)
   const referenceViewerTab = ref<'intake' | 'home'>('intake')
-  const hasReferenceScans = computed(() =>
-    Boolean(props.referenceAppointment?.intake_scan || props.referenceAppointment?.home_scan)
+
+  const effectiveIntakeScan = computed(() => {
+    const refIntake = props.referenceAppointment?.intake_scan || null
+    if (currentDiagnosis.value && !props.isManualMode) {
+      const diag = currentDiagnosis.value as any
+      const resolvedImagePath =
+        diag.image_path ||
+        previewImage.value ||
+        refIntake?.image_path ||
+        props.referenceAppointment?.intake_scan_image ||
+        null
+
+      if (resolvedImagePath) {
+        return {
+          ...diag,
+          image_path: resolvedImagePath,
+          scan_type: diag.scan_type || 'in_clinic',
+          user:
+            diag.user ||
+            (props.role === 'doctor' && userName.value
+              ? { first_name: userName.value, last_name: '', role: { slug: 'doctor' } }
+              : null)
+        }
+      }
+    }
+    return refIntake
+  })
+
+  const effectiveHomeScan = computed(() => {
+    const refHome = props.referenceAppointment?.home_scan || null
+    if (!refHome) return null
+    const intake = effectiveIntakeScan.value
+    if (
+      intake &&
+      ((refHome.uuid && intake.uuid && refHome.uuid === intake.uuid) ||
+        (refHome.id && intake.id && refHome.id === intake.id))
+    ) {
+      return null
+    }
+    return refHome
+  })
+
+  const hasClinicalHubScans = computed(() =>
+    Boolean(effectiveIntakeScan.value || effectiveHomeScan.value)
   )
+
   const openReferenceViewer = (tab: 'intake' | 'home') => {
     referenceViewerTab.value = tab
     isReferenceViewerOpen.value = true
@@ -2070,60 +2118,17 @@
         v-if="props.role === 'doctor'"
         class="flex flex-col gap-6 sm:gap-8"
       >
-        <!-- Attached Reference Scans Bar (Manual Mode with existing Intake/Home Scan) -->
-        <div
-          v-if="props.isManualMode && hasReferenceScans"
-          class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200/80 bg-emerald-50/50 p-4"
-        >
-          <div class="flex items-center gap-3">
-            <div
-              class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700"
-            >
-              <Icon
-                name="lucide:images"
-                class="text-lg"
-              />
-            </div>
-            <div>
-              <p class="text-xs font-bold text-emerald-950 sm:text-sm">
-                Attached Appointment Scans (Read-Only Reference)
-              </p>
-              <p class="text-[11px] font-medium text-emerald-800">
-                Existing triage or patient home photos are preserved and available for inspection.
-              </p>
-            </div>
-          </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <button
-              v-if="props.referenceAppointment?.intake_scan"
-              type="button"
-              @click="openReferenceViewer('intake')"
-              class="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-emerald-300 bg-white px-3 py-1.5 text-xs font-bold text-emerald-800 shadow-2xs transition-colors hover:bg-emerald-50"
-            >
-              <img
-                v-if="props.referenceAppointment?.intake_scan_image"
-                :src="getStorageUrl(props.referenceAppointment.intake_scan_image)"
-                alt="Intake scan"
-                class="h-6 w-6 rounded-md object-cover"
-              />
-              <span>View Intake Scan</span>
-            </button>
-            <button
-              v-if="props.referenceAppointment?.home_scan"
-              type="button"
-              @click="openReferenceViewer('home')"
-              class="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-blue-200 bg-white px-3 py-1.5 text-xs font-bold text-blue-800 shadow-2xs transition-colors hover:bg-blue-50"
-            >
-              <img
-                v-if="props.referenceAppointment?.home_scan_image"
-                :src="getStorageUrl(props.referenceAppointment.home_scan_image)"
-                alt="Home scan"
-                class="h-6 w-6 rounded-md object-cover"
-              />
-              <span>View Home Scan</span>
-            </button>
-          </div>
-        </div>
+        <!-- Unified Clinical Imaging Hub (Doctor/Intake Scan + Patient Home Scan side-by-side) -->
+        <AppClinicalImagingHub
+          v-if="hasClinicalHubScans"
+          role="doctor"
+          :intake-scan="effectiveIntakeScan"
+          :home-scan="effectiveHomeScan"
+          :patient-name="editablePatientName || props.patientName || ''"
+          :enable-sticky-dock="true"
+          @inspect="openReferenceViewer"
+          @capture="navigateTo('/Doctor/Scan')"
+        />
 
         <AppClinicalNoteForm
           :appointment-uuid="props.appointmentUuid"
@@ -3502,17 +3507,16 @@
     <!-- PDF Export Feature Upgrade Modal -->
     <PdfExportUpgradeModal v-model="showExportUpgradeModal" />
 
-    <!-- Reference Clinical Scan Viewer (Manual Mode with existing Intake/Home Scan) -->
+    <!-- Clinical Scan Viewer Lightbox (Doctor/Intake Scan + Patient Home Scan) -->
     <AppModalClinicalScanViewerModal
-      v-if="props.isManualMode && hasReferenceScans"
-      v-model="isReferenceViewerOpen"
-      :intake-scan="props.referenceAppointment?.intake_scan || null"
-      :intake-scan-image="props.referenceAppointment?.intake_scan_image || null"
-      :home-scan="props.referenceAppointment?.home_scan || null"
-      :home-scan-image="props.referenceAppointment?.home_scan_image || null"
+      v-if="props.role === 'doctor' && hasClinicalHubScans"
+      :is-open="isReferenceViewerOpen"
+      :intake-scan="effectiveIntakeScan"
+      :home-scan="effectiveHomeScan"
       :initial-tab="referenceViewerTab"
-      :patient-name="props.patientName || ''"
-      :show-retake="false"
+      :patient-name="editablePatientName || props.patientName || ''"
+      :can-retake="false"
+      @close="isReferenceViewerOpen = false"
     />
   </div>
 </template>

@@ -183,6 +183,18 @@
       isPatientModalOpen.value = true
       return
     }
+    const isValidApptUuid =
+      !!appointmentUuid.value &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(appointmentUuid.value)
+
+    if (isValidApptUuid) {
+      isManualAssessment.value = false
+      isProceededToResults.value = false
+      saveActiveDiagnosisState()
+      navigateTo(`/Doctor/Appointments/${appointmentUuid.value}`)
+      return
+    }
+
     isManualAssessment.value = true
     isProceededToResults.value = true
     saveActiveDiagnosisState()
@@ -198,6 +210,10 @@
       label: intake.label || 'Inconclusive',
       confidence: Number(intake.confidence ?? 0),
       all_probabilities: intake.probabilities || intake.all_probabilities || {},
+      image_path: intake.image_path || assignedAppointment.value?.intake_scan_image || null,
+      scan_type: intake.scan_type || 'in_clinic',
+      user: intake.user || null,
+      created_at: intake.created_at || null,
       is_inconclusive: intake.is_inconclusive,
       is_out_of_scope: intake.is_out_of_scope,
       out_of_scope_category: intake.out_of_scope_category,
@@ -208,7 +224,7 @@
       refined_confidence: intake.refined_confidence,
       refined_probabilities: intake.refined_probabilities,
       clinical_evidence: intake.clinical_evidence
-    })
+    } as any)
     if (assignedAppointment.value?.intake_scan_image) {
       previewImage.value = assignedAppointment.value.intake_scan_image
     }
