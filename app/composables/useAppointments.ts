@@ -19,6 +19,10 @@ export interface Appointment {
   diagnosis?: any
   in_clinic_diagnosis_id?: number | null
   in_clinic_diagnosis?: any
+  intake_scan?: any
+  intake_scan_image?: string | null
+  home_scan?: any
+  home_scan_image?: string | null
   scan_exception_reason?: string | null
   scan_exception_category?: string | null
   scan_exception_granted_at?: string | null
@@ -147,6 +151,13 @@ export const useAppointments = () => {
       return Date.now() >= apptStartMs + graceMs
     })()
 
+    const intakeScan = appt.in_clinic_diagnosis || appt.inClinicDiagnosis || null
+    const rawHomeScan = appt.diagnosis || null
+    const homeScan =
+      rawHomeScan && rawHomeScan.id !== intakeScan?.id && rawHomeScan.scan_type !== 'in_clinic'
+        ? rawHomeScan
+        : null
+
     return {
       id: appt.uuid,
       uuid: appt.uuid,
@@ -165,17 +176,25 @@ export const useAppointments = () => {
       patient_age: calculateAge(appt.patient?.date_of_birth) ?? appt.patient?.age,
       patient_gender: appt.patient?.gender,
       created_at: appt.created_at,
-      info: appt.diagnosis?.label || appt.clinical_note?.diagnosis?.label || 'General Appointment',
+      info:
+        intakeScan?.label ||
+        appt.diagnosis?.label ||
+        appt.clinical_note?.diagnosis?.label ||
+        'General Appointment',
       diagnosis_id: appt.diagnosis_id || appt.diagnosis?.id,
       diagnosis_uuid: appt.diagnosis?.uuid,
       diagnosis: appt.diagnosis,
-      diagnosis_image: appt.diagnosis?.image_path || appt.clinical_note?.diagnosis?.image_path,
-      in_clinic_diagnosis_id:
-        appt.in_clinic_diagnosis_id ||
-        appt.in_clinic_diagnosis?.id ||
-        appt.inClinicDiagnosis?.id ||
-        null,
-      in_clinic_diagnosis: appt.in_clinic_diagnosis || appt.inClinicDiagnosis || null,
+      diagnosis_image:
+        homeScan?.image_path ||
+        intakeScan?.image_path ||
+        appt.diagnosis?.image_path ||
+        appt.clinical_note?.diagnosis?.image_path,
+      in_clinic_diagnosis_id: appt.in_clinic_diagnosis_id || intakeScan?.id || null,
+      in_clinic_diagnosis: intakeScan,
+      intake_scan: intakeScan,
+      intake_scan_image: intakeScan?.image_path || null,
+      home_scan: homeScan,
+      home_scan_image: homeScan?.image_path || null,
       scan_exception_reason: appt.scan_exception_reason || null,
       scan_exception_category: appt.scan_exception_category || null,
       scan_exception_granted_at: appt.scan_exception_granted_at || null,

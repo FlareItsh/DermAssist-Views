@@ -21,6 +21,7 @@
   const { isAuthenticated, role } = useAuth()
   const { setDoctorIntent } = useDoctorIntent()
   const { getStorageUrl } = useStorage()
+  const guestTokenCookie = useCookie<string | null>('da_guest_token')
 
   const doctors = ref<any[]>([])
   const isLoading = ref(true)
@@ -72,32 +73,81 @@
     return `${f}${l}` || 'DR'
   }
 
+  const getActiveGuestToken = (): string | null => {
+    if (guestTokenCookie.value) return guestTokenCookie.value
+    if (import.meta.client) {
+      try {
+        const stored = localStorage.getItem('da_guest_scan_result')
+        if (stored) {
+          const parsed = JSON.parse(stored)
+          if (parsed?.guest_token) return parsed.guest_token
+        }
+      } catch (_) {}
+    }
+    return null
+  }
+
+  const getActiveScanUuid = (): string | null => {
+    if (import.meta.client) {
+      try {
+        const stored = localStorage.getItem('da_guest_scan_result')
+        if (stored) {
+          const parsed = JSON.parse(stored)
+          if (parsed?.diagnosis_uuid || parsed?.uuid) return parsed.diagnosis_uuid || parsed.uuid
+        }
+      } catch (_) {}
+    }
+    return null
+  }
+
   const handleBook = (d: any) => {
+    const activeScanUuid = getActiveScanUuid()
     if (isAuthenticated.value && role.value?.toLowerCase().includes('patient')) {
-      navigateTo(`/Patient/Appointments?doctor=${d.uuid}&book=true`)
+      const q = activeScanUuid ? `&diagnosis_uuid=${activeScanUuid}` : ''
+      navigateTo(`/Patient/Appointments?doctor=${d.uuid}&book=true${q}`)
       return
     }
+    const guestToken = getActiveGuestToken()
     setDoctorIntent({
       doctorUuid: d.uuid,
       doctorName: getDoctorName(d),
       doctorAvatarUrl: getDoctorAvatar(d),
+      action: 'appointment',
+      guestToken,
+      diagnosisUuid: activeScanUuid
+    })
+    const query = new URLSearchParams({
+      doctor_uuid: d.uuid,
       action: 'appointment'
     })
-    navigateTo(`/Auth/Login?doctor_uuid=${d.uuid}&action=appointment`)
+    if (guestToken) query.set('claim_scan', guestToken)
+    if (activeScanUuid) query.set('diagnosis_uuid', activeScanUuid)
+    navigateTo(`/Auth/Login?${query.toString()}`)
   }
 
   const handleMessage = (d: any) => {
+    const activeScanUuid = getActiveScanUuid()
     if (isAuthenticated.value && role.value?.toLowerCase().includes('patient')) {
-      navigateTo(`/Patient/Appointments?doctor=${d.uuid}&chat=true`)
+      const q = activeScanUuid ? `&diagnosis_uuid=${activeScanUuid}` : ''
+      navigateTo(`/Patient/Appointments?doctor=${d.uuid}&chat=true${q}`)
       return
     }
+    const guestToken = getActiveGuestToken()
     setDoctorIntent({
       doctorUuid: d.uuid,
       doctorName: getDoctorName(d),
       doctorAvatarUrl: getDoctorAvatar(d),
+      action: 'message',
+      guestToken,
+      diagnosisUuid: activeScanUuid
+    })
+    const query = new URLSearchParams({
+      doctor_uuid: d.uuid,
       action: 'message'
     })
-    navigateTo(`/Auth/Login?doctor_uuid=${d.uuid}&action=message`)
+    if (guestToken) query.set('claim_scan', guestToken)
+    if (activeScanUuid) query.set('diagnosis_uuid', activeScanUuid)
+    navigateTo(`/Auth/Login?${query.toString()}`)
   }
 
   // Smooth Scroll Handlers
@@ -215,14 +265,15 @@
     <!-- Scrollable Carousel Track -->
     <div
       v-else
-      class="relative px-0 sm:px-14"
+      class="relative"
+      :class="hasMultiple ? 'px-0 sm:px-14' : 'px-0'"
     >
       <!-- Left Navigation Arrow (desktop/tablet when > 3 doctors) -->
       <button
         v-if="hasMultiple"
         type="button"
         aria-label="Scroll left"
-        class="border-border/80 text-foreground hover:bg-muted/70 hover:border-primary/40 absolute top-1/2 left-0 z-20 hidden size-11 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border bg-white shadow-md transition-all hover:scale-105 active:scale-95 sm:left-1 sm:flex"
+        class="border-border/80 text-foreground hover:bg-muted/70 hover:border-primary/40 absolute top-1/2 left-0 z-20 hidden size-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border bg-card shadow-sm transition-all hover:scale-105 active:scale-95 sm:left-1 sm:flex"
         @click="scrollPrev"
       >
         <Icon
@@ -236,7 +287,7 @@
         v-if="hasMultiple"
         type="button"
         aria-label="Scroll right"
-        class="border-border/80 text-foreground hover:bg-muted/70 hover:border-primary/40 absolute top-1/2 right-0 z-20 hidden size-11 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border bg-white shadow-md transition-all hover:scale-105 active:scale-95 sm:right-1 sm:flex"
+        class="border-border/80 text-foreground hover:bg-muted/70 hover:border-primary/40 absolute top-1/2 right-0 z-20 hidden size-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border bg-card shadow-sm transition-all hover:scale-105 active:scale-95 sm:right-1 sm:flex"
         @click="scrollNext"
       >
         <Icon
@@ -248,7 +299,8 @@
       <!-- Horizontal Scrollable Track with Scroll Snap -->
       <div
         ref="carouselRef"
-        class="scrollbar-none flex snap-x snap-mandatory gap-6 overflow-x-auto scroll-smooth px-1 py-2"
+        class="scrollbar-none flex gap-6 px-1 py-2"
+        :class="hasMultiple ? 'snap-x snap-mandatory overflow-x-auto scroll-smooth' : 'flex-wrap'"
         @scroll.passive="handleScroll"
       >
         <!-- Skeleton cards -->
@@ -256,20 +308,25 @@
           <div
             v-for="i in 3"
             :key="`sk-${i}`"
-            class="border-border/60 flex w-full shrink-0 animate-pulse snap-center flex-col gap-4 rounded-3xl border bg-white p-6 shadow-sm sm:w-[calc(50%-12px)] sm:snap-start lg:w-[calc(33.333%-16px)]"
+            class="border-border/80 flex w-full shrink-0 animate-pulse snap-center flex-col justify-between rounded-2xl border bg-card p-5 sm:p-6 shadow-xs sm:w-[360px] lg:w-[calc(33.333%-16px)]"
           >
-            <div class="flex items-center gap-4">
-              <div class="bg-muted size-16 rounded-2xl" />
-              <div class="flex-1 space-y-2">
-                <div class="bg-muted h-4 w-3/4 rounded-full" />
-                <div class="bg-muted h-3 w-1/2 rounded-full" />
+            <div>
+              <div class="flex items-start gap-4">
+                <div class="bg-muted size-16 shrink-0 rounded-2xl" />
+                <div class="flex-1 space-y-2">
+                  <div class="bg-muted h-5 w-3/4 rounded-md" />
+                  <div class="bg-muted h-4 w-1/2 rounded-md" />
+                  <div class="bg-muted h-3 w-2/3 rounded-md" />
+                </div>
+              </div>
+              <div class="mt-4 pt-3.5 border-t border-border/60 grid grid-cols-2 gap-2">
+                <div class="bg-muted h-3.5 rounded-md" />
+                <div class="bg-muted h-3.5 rounded-md" />
               </div>
             </div>
-            <div class="bg-muted h-3 w-full rounded-full" />
-            <div class="bg-muted h-3 w-2/3 rounded-full" />
-            <div class="mt-2 flex gap-3">
-              <div class="bg-muted h-10 flex-1 rounded-2xl" />
-              <div class="bg-muted h-10 flex-1 rounded-2xl" />
+            <div class="mt-5 grid grid-cols-2 gap-3">
+              <div class="bg-muted h-10 rounded-xl" />
+              <div class="bg-muted h-10 rounded-xl" />
             </div>
           </div>
         </template>
@@ -279,96 +336,121 @@
           <div
             v-for="doc in doctors"
             :key="doc.uuid"
-            class="border-border/60 hover:border-primary/30 group flex w-full shrink-0 snap-center flex-col rounded-3xl border bg-white p-6 shadow-sm transition-all duration-300 hover:shadow-md sm:w-[calc(50%-12px)] sm:snap-start lg:w-[calc(33.333%-16px)]"
+            class="border-border/80 hover:border-primary/40 group flex flex-col justify-between rounded-2xl border bg-card p-5 sm:p-6 shadow-xs transition-all duration-200 hover:shadow-md"
+            :class="[
+              doctors.length === 1
+                ? 'w-full max-w-lg'
+                : 'w-full sm:w-[360px] lg:w-[calc(33.333%-16px)] shrink-0 snap-center sm:snap-start'
+            ]"
           >
-            <!-- Doctor Info Row -->
-            <div class="flex items-start gap-4">
-              <!-- Avatar -->
-              <div class="relative shrink-0">
-                <img
-                  v-if="getDoctorAvatar(doc)"
-                  :src="getDoctorAvatar(doc)"
-                  :alt="getDoctorName(doc)"
-                  class="size-16 rounded-2xl object-cover shadow-sm ring-2 ring-white"
-                />
-                <div
-                  v-else
-                  class="bg-primary/10 text-primary flex size-16 items-center justify-center rounded-2xl text-xl font-bold tracking-tight shadow-sm ring-2 ring-white"
-                >
-                  {{ getDoctorInitials(doc) }}
+            <div>
+              <!-- Doctor Info Row -->
+              <div class="flex items-start gap-4">
+                <!-- Avatar -->
+                <div class="relative shrink-0">
+                  <img
+                    v-if="getDoctorAvatar(doc)"
+                    :src="getDoctorAvatar(doc)"
+                    :alt="getDoctorName(doc)"
+                    class="size-16 rounded-2xl object-cover shadow-xs ring-2 ring-card"
+                  />
+                  <div
+                    v-else
+                    class="bg-primary/10 text-primary flex size-16 items-center justify-center rounded-2xl text-xl font-bold tracking-tight shadow-xs ring-2 ring-card"
+                  >
+                    {{ getDoctorInitials(doc) }}
+                  </div>
+                  <!-- Verified badge -->
+                  <span
+                    class="ring-card absolute -right-1 -bottom-1 flex size-5.5 items-center justify-center rounded-full bg-emerald-500 ring-2 text-white shadow-xs"
+                    title="Verified Specialist"
+                  >
+                    <Icon
+                      name="lucide:check"
+                      class="size-3 text-white stroke-[3]"
+                    />
+                  </span>
                 </div>
-                <!-- Verified badge -->
-                <span
-                  class="absolute -right-1.5 -bottom-1.5 flex size-5 items-center justify-center rounded-full bg-emerald-500 ring-2 ring-white"
-                  title="Verified"
+
+                <!-- Name & specialization -->
+                <div class="min-w-0 flex-1">
+                  <h3
+                    class="text-foreground truncate text-base sm:text-lg font-bold tracking-tight leading-tight"
+                    :title="getDoctorName(doc)"
+                  >
+                    {{ getDoctorName(doc) }}
+                  </h3>
+                  <div class="mt-1 inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">
+                    <Icon
+                      name="lucide:stethoscope"
+                      class="size-3 shrink-0"
+                    />
+                    <span>Board-Certified Dermatologist</span>
+                  </div>
+                  <p
+                    class="text-muted-foreground mt-1.5 truncate text-xs flex items-center gap-1.5"
+                    :title="getDoctorClinic(doc)"
+                  >
+                    <Icon
+                      name="lucide:building-2"
+                      class="size-3.5 shrink-0 text-muted-foreground/60"
+                    />
+                    <span class="truncate">{{ getDoctorClinic(doc) }}</span>
+                  </p>
+                </div>
+              </div>
+
+              <!-- Meta details: Location & License Credentials -->
+              <div class="mt-4 pt-3.5 border-t border-border/60 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs">
+                <!-- Location row -->
+                <div class="text-muted-foreground flex items-center gap-1.5 truncate min-w-0">
+                  <Icon
+                    name="lucide:map-pin"
+                    class="text-muted-foreground/70 size-3.5 shrink-0"
+                  />
+                  <span class="truncate">
+                    {{ getDoctorLocation(doc) }}
+                  </span>
+                </div>
+
+                <!-- PRC Badge -->
+                <div
+                  v-if="doc.prc_number"
+                  class="text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5 shrink-0"
                 >
                   <Icon
-                    name="lucide:check"
-                    class="size-3 text-white"
+                    name="lucide:shield-check"
+                    class="size-3.5 shrink-0"
                   />
-                </span>
-              </div>
-
-              <!-- Name & specialization -->
-              <div class="min-w-0 flex-1">
-                <h3 class="text-foreground truncate text-base leading-tight font-bold">
-                  {{ getDoctorName(doc) }}
-                </h3>
-                <p class="text-primary mt-0.5 text-xs font-semibold">
-                  Board-Certified Dermatologist
-                </p>
-                <p class="text-muted-foreground mt-1 truncate text-xs">
-                  {{ getDoctorClinic(doc) }}
-                </p>
+                  <span class="font-medium">PRC License Verified</span>
+                </div>
               </div>
             </div>
 
-            <!-- Location row -->
-            <div class="mt-4 flex items-center gap-1.5">
-              <Icon
-                name="lucide:map-pin"
-                class="text-muted-foreground/70 size-3.5 shrink-0"
-              />
-              <span class="text-muted-foreground truncate text-xs">
-                {{ getDoctorLocation(doc) }}
-              </span>
-            </div>
-
-            <!-- PRC Badge -->
-            <div
-              v-if="doc.prc_number"
-              class="mt-2 flex items-center gap-1.5"
-            >
-              <Icon
-                name="lucide:shield-check"
-                class="text-muted-foreground/70 size-3.5 shrink-0"
-              />
-              <span class="text-muted-foreground text-xs">PRC License Verified</span>
-            </div>
-
-            <!-- Action buttons -->
-            <div class="mt-5 flex gap-3">
+            <!-- Action buttons: Equal 50/50 Grid, zero overflow, fully accessible -->
+            <div class="mt-5 grid grid-cols-2 gap-3">
               <button
                 type="button"
-                class="bg-primary hover:bg-primary/90 flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-2xl px-3 py-2.5 text-xs font-bold text-white transition-all"
+                class="bg-primary hover:bg-primary/90 text-primary-foreground min-w-0 flex h-10 cursor-pointer items-center justify-center gap-2 rounded-xl px-3 text-xs font-semibold shadow-xs transition-all active:scale-[0.98]"
                 @click="handleBook(doc)"
               >
                 <Icon
                   name="lucide:calendar-plus"
-                  class="size-3.5"
+                  class="size-4 shrink-0"
                 />
-                Book Appointment
+                <span class="truncate">Book Appointment</span>
               </button>
               <button
                 type="button"
-                class="border-border/80 text-foreground hover:bg-muted/50 flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-bold transition-all"
+                class="border-input hover:bg-muted text-foreground min-w-0 flex h-10 cursor-pointer items-center justify-center gap-2 rounded-xl border bg-background px-3 text-xs font-semibold shadow-xs transition-all active:scale-[0.98]"
+                :title="`Send message to ${getDoctorName(doc)}`"
                 @click="handleMessage(doc)"
               >
                 <Icon
                   name="lucide:message-circle"
-                  class="size-3.5"
+                  class="size-4 shrink-0"
                 />
-                Send Message
+                <span class="truncate">Send Message</span>
               </button>
             </div>
           </div>

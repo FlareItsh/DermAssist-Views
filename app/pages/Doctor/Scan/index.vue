@@ -1,11 +1,13 @@
 <script setup lang="ts">
   import { ref, computed, onMounted, onUnmounted } from 'vue'
   import { diagnosisService } from '~/api/diagnosis/DiagnosisService'
+  import { toast } from 'vue-sonner'
   const route = useRoute()
   const {
     currentDiagnosis,
     isScanned,
     isProceededToResults,
+    isManualAssessment,
     pendingPatientRegistration,
     pendingPatientName,
     appointmentUuid,
@@ -31,13 +33,49 @@
     isMobile.value = window.innerWidth < 1024
   }
 
-  const discardModalTitle = computed(() => 'Discard Active Scan?')
+  const discardModalTitle = computed(() =>
+    isManualAssessment.value && !currentDiagnosis.value
+      ? 'Discard Manual Assessment?'
+      : 'Discard Active Scan?'
+  )
 
   const discardModalDescription = computed(() => {
+    if (isManualAssessment.value && !currentDiagnosis.value) {
+      return 'Are you sure you want to discard the active manual assessment and unsaved clinical notes? This action cannot be undone.'
+    }
     return 'Are you sure you want to discard the active scan and unsaved notes? This action cannot be undone.'
   })
 
   const discardModalConfirmText = computed(() => 'Discard & Start New')
+
+  const hasActiveAssessmentPending = computed(
+    () =>
+      (Boolean(currentDiagnosis.value) && isScanned.value && isProceededToResults.value) ||
+      (isManualAssessment.value && isProceededToResults.value)
+  )
+
+  const handleSkipScanFromGate = () => {
+    const isValidApptUuid =
+      !!appointmentUuid.value &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(appointmentUuid.value)
+
+    if (isValidApptUuid) {
+      isManualAssessment.value = false
+      isProceededToResults.value = false
+      saveActiveDiagnosisState()
+      navigateTo(`/Doctor/Appointments/${appointmentUuid.value}`)
+      return
+    }
+
+    if (patientUuid.value || pendingPatientRegistration.value) {
+      isManualAssessment.value = true
+      isProceededToResults.value = true
+      saveActiveDiagnosisState()
+      navigateTo('/Doctor/Scan/Results')
+      return
+    }
+    toast.info('Assign a patient in the Scan Results panel on the right, then click Skip Scan.')
+  }
 
   onMounted(async () => {
     updateViewport()
@@ -217,6 +255,19 @@
               />
               <span>Upgrade Subscription Plan</span>
             </AppButton>
+
+            <AppButton
+              size="lg"
+              variant="outline"
+              class="flex items-center gap-2 px-6 py-3.5"
+              @click="handleSkipScanFromGate"
+            >
+              <Icon
+                name="lucide:file-edit"
+                class="text-lg"
+              />
+              <span>Skip Scan &amp; Write Manual Notes</span>
+            </AppButton>
           </div>
         </div>
 
@@ -268,12 +319,25 @@
               />
               <span>Upgrade Subscription Plan</span>
             </AppButton>
+
+            <AppButton
+              size="lg"
+              variant="outline"
+              class="flex items-center gap-2 px-6 py-3.5"
+              @click="handleSkipScanFromGate"
+            >
+              <Icon
+                name="lucide:file-edit"
+                class="text-lg"
+              />
+              <span>Skip Scan &amp; Write Manual Notes</span>
+            </AppButton>
           </div>
         </div>
 
         <!-- Active Assessment Pending Card -->
         <div
-          v-else-if="currentDiagnosis && isScanned && isProceededToResults"
+          v-else-if="hasActiveAssessmentPending"
           class="relative flex h-full min-h-[500px] flex-col items-center justify-center overflow-hidden rounded-[2.5rem] border border-amber-200/80 bg-white p-10 text-center shadow-sm"
         >
           <div
@@ -506,12 +570,26 @@
             />
             <span>Upgrade Subscription</span>
           </AppButton>
+
+          <AppButton
+            v-if="patientUuid || pendingPatientRegistration"
+            size="md"
+            variant="outline"
+            class="flex items-center gap-2 px-6 py-2.5 font-bold"
+            @click="handleSkipScanFromGate"
+          >
+            <Icon
+              name="lucide:file-edit"
+              class="text-base"
+            />
+            <span>Skip Scan &amp; Write Manual Notes</span>
+          </AppButton>
         </div>
       </div>
 
       <!-- Active Assessment Pending Card -->
       <div
-        v-else-if="currentDiagnosis && isScanned && isProceededToResults"
+        v-else-if="hasActiveAssessmentPending"
         class="bg-card fixed inset-0 z-50 flex flex-col items-center justify-center overflow-y-auto p-6 text-center"
       >
         <div

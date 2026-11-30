@@ -12,7 +12,7 @@
   import { toast } from 'vue-sonner'
 
   interface Props {
-    role?: 'patient' | 'doctor'
+    role?: 'patient' | 'doctor' | 'secretary'
   }
 
   const props = withDefaults(defineProps<Props>(), {
@@ -37,6 +37,9 @@
     walkInPatientInfo,
     pendingPatientName,
     isProceededToResults,
+    isManualAssessment,
+    previewImage,
+    setDiagnosis,
     saveActiveDiagnosisState
   } = useDiagnosis()
 
@@ -86,6 +89,8 @@
     return cat.charAt(0).toUpperCase() + cat.slice(1)
   }
 
+  const isClinicalRole = computed(() => props.role === 'doctor' || props.role === 'secretary')
+
   const hasPatient = computed(
     () =>
       props.role === 'patient' ||
@@ -100,7 +105,10 @@
 
   const errorMessage = computed(() => {
     if (showScanReminder.value) return 'Scan required to proceed'
-    if (!isScanned.value) return 'Please scan the image first'
+    if (!isScanned.value) {
+      if (props.role === 'doctor' && hasPatient.value) return null
+      return 'Please scan the image first'
+    }
     if (isTechnicalFailure.value) {
       return (
         (currentDiagnosis.value as any)?.technical_failure_reason ||
@@ -108,10 +116,10 @@
       )
     }
     if (isNoneState.value) return 'Non-Skin/No Skin Disease Detected. Scan skin to proceed.'
-    if (props.role !== 'doctor' && isHealthyState.value) {
+    if (props.role === 'patient' && isHealthyState.value) {
       return 'Healthy skin detected. No disease present.'
     }
-    if (props.role === 'doctor' && !hasPatient.value) return 'Please select or register a patient'
+    if (isClinicalRole.value && !hasPatient.value) return 'Please select or register a patient'
     return null
   })
 
@@ -119,7 +127,7 @@
     if (isTechnicalFailure.value) return false
     if (!currentDiagnosis.value || !isScanned.value || isNoneState.value) return false
 
-    if (props.role === 'doctor') {
+    if (isClinicalRole.value) {
       return hasPatient.value
     }
     return !isHealthyState.value
@@ -155,8 +163,117 @@
     }
   }
 
+  const handleSecretaryScanNext = () => {
+    resetScanner()
+    if (import.meta.client) {
+      try {
+        localStorage.removeItem('dermassist_active_diagnosis')
+      } catch (e) {}
+    }
+    appointmentUuid.value = null
+    patientUuid.value = null
+    navigateTo('/Secretary/Scan')
+    toast.info('Scanner cleared for next patient.')
+  }
+
+  const handleSkipScan = () => {
+    if (props.role !== 'doctor') return
+    if (!hasPatient.value) {
+      toast.error('Please assign or register a patient to proceed')
+      isPatientModalOpen.value = true
+      return
+    }
+    const isValidApptUuid =
+      !!appointmentUuid.value &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(appointmentUuid.value)
+
+    if (isValidApptUuid) {
+      isManualAssessment.value = false
+      isProceededToResults.value = false
+      saveActiveDiagnosisState()
+      navigateTo(`/Doctor/Appointments/${appointmentUuid.value}`)
+      return
+    }
+
+    isManualAssessment.value = true
+    isProceededToResults.value = true
+    saveActiveDiagnosisState()
+    navigateTo('/Doctor/Scan/Results')
+  }
+
+  const handleUseExistingIntakeScan = () => {
+    const intake = assignedAppointment.value?.intake_scan
+    if (!intake) return
+    setDiagnosis({
+      id: intake.id,
+      uuid: intake.uuid || intake.id,
+      label: intake.label || 'Inconclusive',
+      confidence: Number(intake.confidence ?? 0),
+      all_probabilities: intake.probabilities || intake.all_probabilities || {},
+      image_path: intake.image_path || assignedAppointment.value?.intake_scan_image || null,
+      scan_type: intake.scan_type || 'in_clinic',
+      user: intake.user || null,
+      created_at: intake.created_at || null,
+      is_inconclusive: intake.is_inconclusive,
+      is_out_of_scope: intake.is_out_of_scope,
+      out_of_scope_category: intake.out_of_scope_category,
+      clinical_feedback: intake.clinical_feedback,
+      is_questionnaire_refined: intake.is_questionnaire_refined,
+      questionnaire_answers: intake.questionnaire_answers,
+      refined_label: intake.refined_label,
+      refined_confidence: intake.refined_confidence,
+      refined_probabilities: intake.refined_probabilities,
+      clinical_evidence: intake.clinical_evidence
+    } as any)
+    if (assignedAppointment.value?.intake_scan_image) {
+      previewImage.value = assignedAppointment.value.intake_scan_image
+    }
+    isProceededToResults.value = true
+    saveActiveDiagnosisState()
+    navigateTo('/Doctor/Scan/Results')
+  }
+
   const handleProceed = async () => {
     if (canProceed.value) {
+      if (props.role === 'secretary') {
+        try {
+          const diagUuid = (currentDiagnosis.value as any)?.uuid || currentDiagnosis.value?.id
+          if (diagUuid) {
+            const isValidUuid = (val?: string | null) =>
+              !!val && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val)
+
+            if (
+              isValidUuid(patientUuid.value) &&
+              !pendingPatientRegistration.value &&
+              patientUuid.value !== 'pending_new_patient' &&
+              patientUuid.value !== 'walk_in_guest'
+            ) {
+              await diagnosisService
+                .update(String(diagUuid), { patient_uuid: patientUuid.value })
+                .catch(() => {})
+            }
+
+            if (appointmentUuid.value) {
+              await appointmentService
+                .attachInClinicScan(appointmentUuid.value, String(diagUuid))
+                .catch(() => {})
+            }
+          }
+          if (import.meta.client) {
+            try {
+              localStorage.removeItem('dermassist_active_diagnosis')
+            } catch (e) {}
+          }
+          toast.success('Intake scan attached successfully! Ready for doctor consultation.')
+          resetScanner()
+          navigateTo('/Secretary/Appointments')
+        } catch (secErr) {
+          console.error('Failed to complete secretary intake scan:', secErr)
+          toast.error('Failed to save intake scan. Please try again.')
+        }
+        return
+      }
+
       if (props.role === 'doctor') {
         try {
           if ((currentDiagnosis.value as any).uuid || currentDiagnosis.value.id) {
@@ -189,7 +306,7 @@
         navigateTo('/Patient/Scan/Results')
       }
     } else {
-      if (props.role === 'doctor' && !hasPatient.value) {
+      if (isClinicalRole.value && !hasPatient.value) {
         toast.error('Please assign or register a patient to proceed')
         isPatientModalOpen.value = true
         return
@@ -280,7 +397,7 @@
   // Fetch doctor-registered patients
   const doctorRegisteredPatients = ref<any[]>([])
   const loadDoctorPatients = async () => {
-    if (props.role !== 'doctor') return
+    if (!isClinicalRole.value) return
     try {
       const res = await userService.listDoctorPatients({ per_page: 100 })
       doctorRegisteredPatients.value = (res?.data ?? res ?? []).map((p: any) => ({
@@ -293,7 +410,7 @@
   }
 
   onMounted(() => {
-    if (props.role === 'doctor') {
+    if (isClinicalRole.value) {
       loadDoctorPatients()
       fetchAppointments()
     }
@@ -347,7 +464,7 @@
       const patientName =
         patient.first_name && patient.last_name
           ? `${patient.first_name} ${patient.last_name}`
-          : appt.doctor && props.role === 'doctor'
+          : appt.doctor && isClinicalRole.value
             ? appt.doctor
             : 'Patient'
 
@@ -369,7 +486,11 @@
         patientEmail: patient.email || '',
         patientAge: calculateAge(patient.date_of_birth) ?? patient.age ?? appt.patient_age,
         patientGender: patient.gender || appt.patient_gender,
-        avatar_path: patient.avatar_path
+        avatar_path: patient.avatar_path,
+        intake_scan: appt.intake_scan || null,
+        intake_scan_image: appt.intake_scan_image || null,
+        home_scan: appt.home_scan || null,
+        home_scan_image: appt.home_scan_image || null
       })
     }
 
@@ -804,12 +925,12 @@
               Object.keys(currentDiagnosis.questionnaire_answers).length > 0)
           "
           :diagnosis="currentDiagnosis"
-          :allow-retake="props.role !== 'doctor'"
+          :allow-retake="props.role === 'patient'"
           @retake="openQuestionnaireModal"
         />
 
         <div
-          v-else-if="props.role !== 'doctor' && isScanned && canRefineDiagnosis"
+          v-else-if="props.role === 'patient' && isScanned && canRefineDiagnosis"
           class="border-primary/20 from-primary/5 via-card to-primary/10 relative overflow-hidden rounded-2xl border bg-gradient-to-br p-4 shadow-xs"
         >
           <div class="flex items-start gap-3">
@@ -877,7 +998,7 @@
           <div class="group flex flex-col gap-1">
             <p class="text-md text-foreground font-semibold">Patient / Appointment:</p>
             <div
-              v-if="props.role === 'doctor'"
+              v-if="isClinicalRole"
               class="mt-2"
             >
               <div
@@ -968,8 +1089,56 @@
                   </AppButton>
                 </div>
               </div>
+
+              <!-- Existing Secretary Intake Scan Notice (Doctor Role) -->
+              <div
+                v-if="
+                  selectedPatientName &&
+                  props.role === 'doctor' &&
+                  !isScanned &&
+                  assignedAppointment?.intake_scan
+                "
+                class="mt-2.5 flex items-center justify-between gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/80 px-3 py-2.5"
+              >
+                <div class="flex min-w-0 items-center gap-2.5">
+                  <img
+                    v-if="assignedAppointment.intake_scan_image"
+                    :src="getStorageUrl(assignedAppointment.intake_scan_image)"
+                    alt="Intake scan thumbnail"
+                    class="h-9 w-9 shrink-0 rounded-xl border border-emerald-200 object-cover"
+                  />
+                  <div
+                    v-else
+                    class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700"
+                  >
+                    <Icon
+                      name="lucide:scan-eye"
+                      class="text-base"
+                    />
+                  </div>
+                  <div class="min-w-0">
+                    <p class="truncate text-xs font-bold text-emerald-950">Intake Scan Ready</p>
+                    <p class="truncate text-[11px] font-medium text-emerald-700">
+                      {{ assignedAppointment.intake_scan.label || 'Captured at triage' }}
+                      <span v-if="assignedAppointment.intake_scan.confidence != null">
+                        •
+                        {{ Math.round(Number(assignedAppointment.intake_scan.confidence) * 100) }}%
+                      </span>
+                    </p>
+                  </div>
+                </div>
+                <AppButton
+                  variant="unstyled"
+                  size="unstyled"
+                  rounded="unstyled"
+                  class="shrink-0 cursor-pointer rounded-xl bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-2xs transition-colors hover:bg-emerald-700 active:scale-95"
+                  @click="handleUseExistingIntakeScan"
+                >
+                  Use Intake Scan
+                </AppButton>
+              </div>
               <AppButton
-                v-else
+                v-if="!selectedPatientName"
                 variant="outline"
                 class="w-full justify-between rounded-2xl border-2 border-dashed py-6 transition-colors hover:bg-gray-50"
                 @click="isPatientModalOpen = true"
@@ -1980,40 +2149,145 @@
       </div>
     </div>
 
-    <div class="mt-2 flex flex-col items-end gap-1">
-      <div class="h-6">
-        <div
-          v-if="errorMessage"
-          class="text-destructive text-sm font-medium"
-        >
-          {{ errorMessage }}
-        </div>
+    <div class="mt-3 flex w-full flex-col gap-2">
+      <!-- Validation / Status Reminder Notice -->
+      <div
+        v-if="errorMessage"
+        class="flex items-center gap-1.5 text-xs font-semibold text-rose-500"
+      >
+        <Icon
+          name="lucide:alert-circle"
+          class="shrink-0 text-sm"
+        />
+        <span>{{ errorMessage }}</span>
+      </div>
+      <div
+        v-else-if="props.role === 'doctor' && !isScanned && hasPatient"
+        class="flex items-center gap-1.5 text-xs font-medium text-gray-500"
+      >
+        <Icon
+          name="lucide:info"
+          class="text-primary shrink-0 text-sm"
+        />
+        <span>Scan skin for AI analysis, or skip straight to manual clinical notes.</span>
       </div>
 
-      <div class="flex w-full justify-between">
+      <!-- Secretary Action Bar -->
+      <div
+        v-if="props.role === 'secretary'"
+        class="flex w-full items-center gap-2"
+      >
+        <!-- Discard Button -->
         <AppButton
           variant="unstyled"
           size="unstyled"
           rounded="unstyled"
           @click="handleTriggerDiscard"
-          class="bg-primary text-card flex w-fit items-center justify-center rounded-full p-3 font-bold transition-all hover:opacity-90 active:scale-95"
+          class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-gray-200 bg-white text-gray-500 shadow-2xs transition-all hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 active:scale-95"
           title="Discard Scan"
         >
           <Icon
             name="iconamoon:trash-light"
-            class="text-4xl"
+            class="text-xl"
           />
         </AppButton>
+
+        <!-- Scan Next Patient Button (Only when scan captured) -->
+        <AppButton
+          v-if="isScanned"
+          variant="unstyled"
+          size="unstyled"
+          rounded="unstyled"
+          @click="handleSecretaryScanNext"
+          class="flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-2xl border border-gray-200 bg-white px-3 text-xs font-bold text-gray-700 shadow-2xs transition-all hover:bg-gray-50 active:scale-95"
+          title="Clear scanner and scan next arriving patient"
+        >
+          <Icon
+            name="lucide:rotate-ccw"
+            class="text-sm text-gray-500"
+          />
+          <span class="hidden 2xl:inline">Scan Next Patient</span>
+          <span class="2xl:hidden">Next Patient</span>
+        </AppButton>
+
+        <!-- Save & Return to Appointments Button (Primary Action) -->
         <AppButton
           variant="unstyled"
           size="unstyled"
           rounded="unstyled"
           @click="handleProceed"
           :disabled="!canProceed"
-          :class="{ 'cursor-not-allowed opacity-40 grayscale': !canProceed }"
-          class="bg-primary text-card h-14 w-fit rounded-full px-10 py-3 text-2xl font-bold transition-all hover:opacity-90 active:scale-95"
+          class="flex h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-2xl px-3 text-xs font-bold transition-all duration-200 active:scale-95 sm:text-sm"
+          :class="[
+            canProceed
+              ? 'bg-emerald-600 text-white shadow-sm hover:bg-emerald-700 active:bg-emerald-800'
+              : 'cursor-not-allowed border border-gray-200 bg-gray-100 text-gray-400 opacity-60 shadow-none'
+          ]"
+          title="Save intake scan and return to appointments list"
         >
-          Proceed
+          <Icon
+            name="lucide:check-circle-2"
+            class="shrink-0 text-base"
+          />
+          <span class="hidden truncate 2xl:inline">Save &amp; Return to Appointments</span>
+          <span class="truncate 2xl:hidden">Save &amp; Return</span>
+        </AppButton>
+      </div>
+
+      <!-- Doctor / Patient Action Bar -->
+      <div
+        v-else
+        class="flex w-full items-center justify-between gap-2.5"
+      >
+        <AppButton
+          variant="unstyled"
+          size="unstyled"
+          rounded="unstyled"
+          @click="handleTriggerDiscard"
+          class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-gray-200 bg-white text-gray-500 shadow-2xs transition-all hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 active:scale-95"
+          title="Discard Scan"
+        >
+          <Icon
+            name="iconamoon:trash-light"
+            class="text-xl"
+          />
+        </AppButton>
+
+        <!-- Doctor Skip Scan Button (only before a scan is taken) -->
+        <AppButton
+          v-if="props.role === 'doctor' && !isScanned"
+          variant="unstyled"
+          size="unstyled"
+          rounded="unstyled"
+          @click="handleSkipScan"
+          class="border-primary/30 text-primary hover:bg-primary/5 hover:border-primary/50 flex h-11 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-2xl border bg-white px-4 text-xs font-bold shadow-2xs transition-all active:scale-95 sm:text-sm"
+          title="Skip AI skin scan and proceed directly to manual clinical notes"
+        >
+          <Icon
+            name="lucide:file-edit"
+            class="shrink-0 text-base"
+          />
+          <span class="truncate">Skip Scan</span>
+        </AppButton>
+
+        <AppButton
+          variant="unstyled"
+          size="unstyled"
+          rounded="unstyled"
+          @click="handleProceed"
+          :disabled="!canProceed"
+          class="flex h-11 min-w-0 flex-1 items-center justify-center gap-2 rounded-2xl px-5 text-sm font-bold transition-all duration-200 active:scale-95"
+          :class="[
+            canProceed
+              ? 'bg-primary text-primary-foreground shadow-sm hover:opacity-90'
+              : 'cursor-not-allowed border border-gray-200 bg-gray-100 text-gray-400 opacity-60 shadow-none'
+          ]"
+        >
+          <span>Proceed</span>
+          <Icon
+            name="lucide:arrow-right"
+            class="text-base"
+          />
         </AppButton>
       </div>
     </div>

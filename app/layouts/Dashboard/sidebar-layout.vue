@@ -25,22 +25,24 @@
         :class="
           isDoctorRole
             ? doctorMainClass
-            : [
-                isFullHeightPage
-                  ? 'h-full overflow-hidden bg-transparent pb-0'
-                  : 'overflow-y-auto pb-24 md:pb-5',
-                userRole === 'patient'
-                  ? isFullHeightPage
-                    ? isChatThread
-                      ? 'mt-0 h-full pt-0 md:-mt-4 md:p-5 md:pt-5'
-                      : 'mt-0 h-full pt-0 md:-mt-4 md:p-5 md:pt-5'
-                    : 'mt-0 pt-0 md:-mt-4 md:p-5 md:pt-5'
-                  : userRole === 'admin'
-                    ? 'mt-0 md:-mt-4 md:p-5'
-                    : isChatPage || isFullHeightPage
-                      ? 'mt-0 h-full p-0 md:-mt-4 md:p-5'
-                      : '-mt-4 p-5'
-              ]
+            : isSecretaryRole
+              ? secretaryMainClass
+              : [
+                  isFullHeightPage
+                    ? 'h-full overflow-hidden bg-transparent pb-0'
+                    : 'overflow-y-auto pb-24 md:pb-5',
+                  userRole === 'patient'
+                    ? isFullHeightPage
+                      ? isChatThread
+                        ? 'mt-0 h-full pt-0 md:-mt-4 md:p-5 md:pt-5'
+                        : 'mt-0 h-full pt-0 md:-mt-4 md:p-5 md:pt-5'
+                      : 'mt-0 pt-0 md:-mt-4 md:p-5 md:pt-5'
+                    : userRole === 'admin'
+                      ? 'mt-0 md:-mt-4 md:p-5'
+                      : isChatPage || isFullHeightPage
+                        ? 'mt-0 h-full p-0 md:-mt-4 md:p-5'
+                        : '-mt-4 p-5'
+                ]
         "
         id="main-content"
       >
@@ -51,8 +53,11 @@
         >
           <PatientSideComponentsMobileHeroHeader />
         </div>
-        <!-- Doctor Mobile/Tablet Header (below lg, except in active chat threads) -->
-        <DoctorSideComponentsMobileHeader v-if="showDoctorMobileChrome" />
+        <!-- Doctor / Secretary Mobile Header (below lg for doctors, below md for secretaries, except in active chat threads) -->
+        <DoctorSideComponentsMobileHeader
+          v-if="showDoctorMobileChrome || showSecretaryMobileChrome"
+          :role="isSecretaryRole ? 'secretary' : 'doctor'"
+        />
         <!-- Admin Mobile Header (only on mobile viewports for admins) -->
         <AdminSideComponentsMobileHeader
           v-if="userRole === 'admin'"
@@ -63,16 +68,18 @@
           :class="
             isDoctorRole
               ? doctorContentClass
-              : [
-                  userRole === 'patient'
-                    ? isChatPage
-                      ? 'px-0 md:p-0'
-                      : 'px-5 md:p-0'
-                    : userRole === 'admin'
-                      ? 'px-4 pt-4 md:p-0'
-                      : '',
-                  isFullHeightPage || isChatPage ? 'h-full min-h-0' : 'min-h-0'
-                ]
+              : isSecretaryRole
+                ? secretaryContentClass
+                : [
+                    userRole === 'patient'
+                      ? isChatPage
+                        ? 'px-0 md:p-0'
+                        : 'px-5 md:p-0'
+                      : userRole === 'admin'
+                        ? 'px-4 pt-4 md:p-0'
+                        : '',
+                    isFullHeightPage || isChatPage ? 'h-full min-h-0' : 'min-h-0'
+                  ]
           "
         >
           <slot />
@@ -383,6 +390,11 @@
       ]
     },
     {
+      icon: 'lucide:camera',
+      label: 'Intake Scan',
+      to: '/secretary/scan'
+    },
+    {
       icon: 'lucide:pill',
       label: 'Medicine Library',
       to: '/secretary/medicines'
@@ -493,12 +505,16 @@
    * while other roles keep the original `md` breakpoint.
    */
   const isDoctorRole = computed(() => userRole.value === 'doctor')
+  const isSecretaryRole = computed(
+    () => userRole.value === 'secretary' || (!userRole.value && route.path.startsWith('/secretary'))
+  )
 
   const desktopChromeClass = computed(() =>
     isDoctorRole.value ? 'hidden lg:block' : 'hidden md:block'
   )
 
   const showDoctorMobileChrome = computed(() => isDoctorRole.value && !isChatThread.value)
+  const showSecretaryMobileChrome = computed(() => isSecretaryRole.value && !isChatThread.value)
 
   const doctorMainClass = computed(() => {
     if (isChatThread.value) {
@@ -524,6 +540,32 @@
       return 'min-h-0 w-full flex-1 px-4 pt-3 pb-[92px] sm:px-6 lg:h-full lg:p-0'
     }
     return 'min-h-0 px-4 pt-4 pb-[104px] sm:px-6 sm:pt-5 lg:p-0'
+  })
+
+  const secretaryMainClass = computed(() => {
+    if (isChatThread.value) {
+      return 'mt-0 h-full overflow-hidden bg-transparent p-0 md:-mt-4 md:p-5'
+    }
+    if (isFullHeightPage.value) {
+      return 'mt-0 flex h-full flex-col overflow-hidden bg-transparent p-0 md:-mt-4 md:flex md:overflow-hidden md:p-5'
+    }
+    return 'mt-0 overflow-y-auto p-0 md:-mt-4 md:p-5'
+  })
+
+  const secretaryContentClass = computed(() => {
+    if (isChatThread.value) {
+      return 'h-full min-h-0'
+    }
+    if (isChatPage.value) {
+      return 'min-h-0 w-full flex-1 px-0 pt-0 pb-[92px] md:h-full md:p-0'
+    }
+    if (/\/scan\/results/i.test(route.path)) {
+      return 'min-h-0 w-full flex-1 px-4 pt-4 pb-[104px] sm:px-6 sm:pt-5 md:h-full md:p-0'
+    }
+    if (isFullHeightPage.value) {
+      return 'min-h-0 w-full flex-1 px-4 pt-3 pb-[92px] sm:px-6 md:h-full md:p-0'
+    }
+    return 'min-h-0 px-4 pt-4 pb-[104px] sm:px-6 sm:pt-5 md:p-0'
   })
 
   const currentPageTitle = computed(() => activeItemInfo.value.title)

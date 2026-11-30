@@ -59,6 +59,23 @@
     Boolean(activeRecord.value?.isUrgent || activeRecord.value?.is_urgent)
   )
 
+  const scanOriginBadge = computed(() => {
+    const rec = activeRecord.value
+    if (!rec) return null
+    if (rec.scan_type === 'in_clinic') {
+      const roleSlug = rec.captured_by?.role
+      const name = rec.captured_by?.name
+      if (roleSlug === 'secretary') {
+        return name ? `Secretary Intake • ${name}` : 'Secretary Intake'
+      }
+      return name ? `In-Clinic • ${name}` : 'In-Clinic Scan'
+    }
+    if (rec.scan_type === 'home') {
+      return 'Patient Home Scan'
+    }
+    return null
+  })
+
   onMounted(() => {
     const handleKeydown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -108,12 +125,20 @@
                   class="shrink-0 text-sm text-white/90 sm:text-base"
                 />
                 <div class="flex min-w-0 flex-1 flex-col">
-                  <span
-                    class="block truncate text-[9px] tracking-wider uppercase sm:text-[11px]"
-                    :class="isUrgent ? 'font-medium text-red-300' : 'font-medium text-white/75'"
-                  >
-                    {{ formattedDate }}
-                  </span>
+                  <div class="flex items-center gap-2">
+                    <span
+                      class="block truncate text-[9px] tracking-wider uppercase sm:text-[11px]"
+                      :class="isUrgent ? 'font-medium text-red-300' : 'font-medium text-white/75'"
+                    >
+                      {{ formattedDate }}
+                    </span>
+                    <span
+                      v-if="scanOriginBadge"
+                      class="hidden truncate rounded-full bg-white/18 px-2 py-0.5 text-[9px] font-bold tracking-wide text-white sm:inline-block"
+                    >
+                      {{ scanOriginBadge }}
+                    </span>
+                  </div>
                   <span class="block truncate text-[11px] font-semibold text-white sm:text-xs">
                     {{ recordTitle }}
                   </span>

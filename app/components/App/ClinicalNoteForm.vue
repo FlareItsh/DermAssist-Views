@@ -476,10 +476,7 @@
       hasDownloadedReportPdf.value = true
       toast.success('Clinical assessment PDF downloaded successfully')
     } catch (err: any) {
-      if (
-        (err?.status === 403 || err?.statusCode === 403) &&
-        isEligibleStaff.value
-      ) {
+      if ((err?.status === 403 || err?.statusCode === 403) && isEligibleStaff.value) {
         showExportUpgradeModal.value = true
       } else {
         toast.error(err?.data?.message || err?.message || 'Failed to export clinical report')
@@ -669,11 +666,7 @@
     if (!cond) return ''
 
     const lower = cond.toLowerCase()
-    if (
-      lower === 'clear' ||
-      lower === 'healthy' ||
-      lower === 'no skin disease detected'
-    ) {
+    if (lower === 'clear' || lower === 'healthy' || lower === 'no skin disease detected') {
       return 'No skin disease detected'
     }
     if (
@@ -1224,9 +1217,12 @@
       } else if (props.diagnosisUuid) {
         const saved = await clinicalNoteService.saveForDiagnosis(props.diagnosisUuid, note.value)
         note.value = { ...note.value, ...saved }
+      } else if (isUuid(patientUuid.value)) {
+        const saved = await clinicalNoteService.saveForPatient(patientUuid.value, note.value)
+        note.value = { ...note.value, ...saved }
       } else {
         throw new Error(
-          'Neither appointmentUuid nor diagnosisUuid provided for saving clinical note.'
+          'Neither appointmentUuid, diagnosisUuid, nor patientUuid provided for saving clinical note.'
         )
       }
 
@@ -2393,7 +2389,7 @@
               <Icon
                 v-else-if="isExportLocked"
                 name="lucide:lock"
-                class="text-white/80 text-sm"
+                class="text-sm text-white/80"
               />
               <Icon
                 v-else

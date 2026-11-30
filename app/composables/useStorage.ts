@@ -48,6 +48,11 @@ export const useStorage = () => {
       return ''
     }
 
+    // Pass through local data/blob preview URLs untouched
+    if (cleanPath.startsWith('data:') || cleanPath.startsWith('blob:')) {
+      return cleanPath
+    }
+
     // Handle full external URLs (Google avatars, UI-Avatars, Cloudflare R2, AWS S3, etc.)
     if (cleanPath.startsWith('http://') || cleanPath.startsWith('https://')) {
       // If pointing to external third-party service or public cloud CDN, return as-is

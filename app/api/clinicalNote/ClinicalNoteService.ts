@@ -50,6 +50,13 @@ export class ClinicalNoteService extends BaseService {
       body: data
     })
   }
+
+  async saveForPatient(patientUuid: string, data: Partial<ClinicalNote>): Promise<ClinicalNote> {
+    return $api(`/patients/${patientUuid}/clinical-note`, {
+      method: 'POST',
+      body: data
+    })
+  }
 }
 
 export const clinicalNoteService = new ClinicalNoteService()

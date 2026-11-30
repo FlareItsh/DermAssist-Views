@@ -37,6 +37,36 @@
     })
   })
 
+  const patientName = computed(() => {
+    const p = appointment.value?.patient
+    if (p) {
+      const full = `${p.first_name || ''} ${p.last_name || ''}`.trim()
+      if (full) return full
+    }
+    return appointment.value?.doctor || 'Patient'
+  })
+
+  const showScanViewerModal = ref(false)
+  const scanViewerInitialTab = ref<'intake' | 'home'>('intake')
+
+  const openScanViewer = (tab: 'intake' | 'home' = 'intake') => {
+    scanViewerInitialTab.value = tab
+    showScanViewerModal.value = true
+  }
+
+  const goToIntakeScan = () => {
+    showScanViewerModal.value = false
+    const appt = appointment.value
+    if (!appt) return
+    router.push({
+      path: '/Secretary/Scan',
+      query: {
+        appointment_uuid: appt.uuid || appt.id,
+        patient_uuid: appt.patient_uuid || appt.patient?.uuid || ''
+      }
+    })
+  }
+
   const getInitials = (name: string): string => {
     if (!name) return ''
     const cleanName = name.replace(/^Dr\.\s+/i, '')
@@ -92,24 +122,31 @@
     >
       <!-- Patient Information Card -->
       <div class="flex items-start gap-6 rounded-3xl border border-gray-200 bg-white p-6 shadow-sm">
-        <div
+        <button
           v-if="appointment.diagnosis_image"
-          class="h-24 w-24 shrink-0 overflow-hidden rounded-2xl border-2 border-indigo-100 bg-gray-50"
+          type="button"
+          class="h-24 w-24 shrink-0 cursor-pointer overflow-hidden rounded-2xl border-2 border-indigo-100 bg-gray-50 transition hover:border-indigo-300"
+          title="Click to inspect lesion photo"
+          @click="
+            openScanViewer(
+              appointment.intake_scan || appointment.in_clinic_diagnosis ? 'intake' : 'home'
+            )
+          "
         >
           <img
             :src="getStorageUrl(appointment.diagnosis_image)"
             class="h-full w-full object-cover"
           />
-        </div>
+        </button>
         <div
           v-else
           class="flex h-24 w-24 shrink-0 items-center justify-center rounded-2xl border-2 border-indigo-100 bg-indigo-50 text-2xl font-bold text-indigo-600"
         >
-          {{ getInitials(appointment.doctor) }}
+          {{ getInitials(patientName) }}
         </div>
         <div class="flex-1 space-y-4">
           <div>
-            <h2 class="text-2xl font-bold text-gray-900">{{ appointment.doctor }}</h2>
+            <h2 class="text-2xl font-bold text-gray-900">{{ patientName }}</h2>
             <div class="mt-1 flex items-center gap-2">
               <AppBadge color="primary">{{ appointment.time }}</AppBadge>
               <span class="text-gray-400">•</span>
@@ -117,35 +154,74 @@
             </div>
           </div>
 
-          <div class="flex gap-4 rounded-2xl border border-indigo-100/50 bg-indigo-50/50 p-4">
-            <div class="flex flex-1 flex-col">
+          <div
+            class="flex flex-wrap gap-4 rounded-2xl border border-indigo-100/50 bg-indigo-50/50 p-4"
+          >
+            <div class="flex min-w-[140px] flex-1 flex-col">
               <span class="text-[10px] font-bold tracking-widest text-indigo-400 uppercase"
                 >Reported Condition</span
               >
               <span class="font-bold text-indigo-900">{{ appointment.info }}</span>
             </div>
             <div
-              class="flex flex-1 flex-col"
-              v-if="appointment.diagnosis_id"
+              class="flex min-w-[140px] flex-1 flex-col"
+              v-if="appointment.home_scan"
             >
-              <span class="text-[10px] font-bold tracking-widest text-emerald-500 uppercase"
-                >AI Inference Reference</span
+              <span class="text-[10px] font-bold tracking-widest text-indigo-400 uppercase"
+                >Patient Home Scan</span
               >
-              <span class="font-mono font-bold text-emerald-700">Available</span>
+              <span class="font-mono font-bold text-indigo-700">Attached (Preserved)</span>
+            </div>
+            <div class="flex min-w-[140px] flex-1 flex-col">
+              <span class="text-[10px] font-bold tracking-widest text-emerald-500 uppercase"
+                >Intake Scan</span
+              >
+              <span
+                class="font-mono font-bold"
+                :class="
+                  appointment.in_clinic_diagnosis_id || appointment.in_clinic_diagnosis
+                    ? 'text-emerald-700'
+                    : 'text-gray-500'
+                "
+              >
+                {{
+                  appointment.in_clinic_diagnosis_id || appointment.in_clinic_diagnosis
+                    ? 'Captured & Ready'
+                    : 'Not Captured'
+                }}
+              </span>
             </div>
           </div>
         </div>
       </div>
 
+      <!-- Unified Clinical Imaging Hub (Both Intake & Patient Home Scan preserved) -->
+      <AppClinicalImagingHub
+        :intake-scan="appointment.intake_scan || appointment.in_clinic_diagnosis"
+        :home-scan="appointment.home_scan"
+        :fallback-label="appointment.info"
+        :patient-name="patientName"
+        role="secretary"
+        @inspect="openScanViewer"
+        @capture="goToIntakeScan"
+      />
+
       <!-- Clinical Note Form -->
       <AppClinicalNoteForm
         :appointment-uuid="uuid"
-        :diagnosis-id="appointment.diagnosis_id"
-        :diagnosis-uuid="appointment.diagnosis?.uuid"
-        :condition-name="appointment.diagnosis?.label || appointment.info"
-        :is-out-of-scope="appointment.diagnosis?.is_out_of_scope"
-        :detected-category="appointment.diagnosis?.out_of_scope_category"
-        :active-appeal="appointment.diagnosis?.appeal"
+        :diagnosis-id="appointment.in_clinic_diagnosis_id || appointment.diagnosis_id"
+        :diagnosis-uuid="appointment.in_clinic_diagnosis?.uuid || appointment.diagnosis?.uuid"
+        :condition-name="
+          appointment.in_clinic_diagnosis?.label || appointment.diagnosis?.label || appointment.info
+        "
+        :is-out-of-scope="
+          appointment.in_clinic_diagnosis?.is_out_of_scope || appointment.diagnosis?.is_out_of_scope
+        "
+        :detected-category="
+          appointment.in_clinic_diagnosis?.out_of_scope_category ||
+          appointment.diagnosis?.out_of_scope_category
+        "
+        :active-appeal="appointment.in_clinic_diagnosis?.appeal || appointment.diagnosis?.appeal"
       />
     </div>
 
@@ -156,5 +232,17 @@
       <h3 class="text-xl font-bold text-gray-900">Appointment not found</h3>
       <p class="mt-2 text-gray-500">The consultation you are looking for does not exist.</p>
     </div>
+
+    <!-- Full Clinical Scan Viewer Modal -->
+    <AppModalClinicalScanViewerModal
+      :is-open="showScanViewerModal"
+      :intake-scan="appointment?.intake_scan || appointment?.in_clinic_diagnosis"
+      :home-scan="appointment?.home_scan"
+      :initial-tab="scanViewerInitialTab"
+      :patient-name="patientName"
+      :can-retake="true"
+      @close="showScanViewerModal = false"
+      @retake="goToIntakeScan"
+    />
   </div>
 </template>

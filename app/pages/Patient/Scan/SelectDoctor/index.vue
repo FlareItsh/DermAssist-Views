@@ -93,67 +93,62 @@
     }
   }
 
-  const handleSelect = async (doc: any) => {
-    if (diagnosisUuid.value) {
-      if (isSubmitting.value) return
-      isSubmitting.value = true
-      try {
-        const docId = doc.id || doc.uuid
-        if (actionType.value === 'chat') {
-          const convRes = await conversationService.create({ doctor_id: docId })
-          const convUuid = convRes?.data?.id || convRes?.id
-          if (convUuid) {
-            await conversationService.sendMessage(convUuid, `[SCAN_RESULT:${diagnosisUuid.value}]`)
-            toast.success(`Scan findings shared with Dr. ${doc.last_name || 'Doctor'}!`)
-            await navigateTo(`/Patient/Messages/${convUuid}`)
-            return
-          }
-        } else {
-          await navigateTo({
-            path: '/Patient/Appointments',
-            query: {
-              doctor: String(docId),
-              book: 'true',
-              diagnosis_uuid: diagnosisUuid.value
-            }
-          })
-          return
-        }
-      } catch (err: any) {
-        console.error('Failed to dispatch doctor selection:', err)
-        toast.error(err?.data?.message || err?.message || 'Could not process request.')
-      } finally {
-        isSubmitting.value = false
-      }
-      return
-    }
+  const activeChatDoctorUuid = ref<string | null>(null)
 
-    if (isSubmitting.value) return
-    isSubmitting.value = true
-    try {
-      const docId = doc.id || doc.uuid
-      if (actionType.value === 'chat') {
-        const convRes = await conversationService.create({ doctor_id: docId })
-        const convUuid = convRes?.data?.id || convRes?.id
-        if (convUuid) {
-          await navigateTo(`/Patient/Messages/${convUuid}`)
-          return
+  const getFallbackDiagnosisUuid = (): string => {
+    if (diagnosisUuid.value) return diagnosisUuid.value
+    if (import.meta.client) {
+      try {
+        const stored = localStorage.getItem('da_guest_scan_result')
+        if (stored) {
+          const parsed = JSON.parse(stored)
+          if (parsed?.diagnosis_uuid || parsed?.uuid) return parsed.diagnosis_uuid || parsed.uuid
         }
-      } else {
-        await navigateTo({
-          path: '/Patient/Appointments',
-          query: {
-            doctor: String(docId),
-            book: 'true'
-          }
-        })
+      } catch (_) {}
+    }
+    return ''
+  }
+
+  const handleBookAppointment = async (doc: any) => {
+    const docId = doc.id || doc.uuid
+    const diag = getFallbackDiagnosisUuid()
+    await navigateTo({
+      path: '/Patient/Appointments',
+      query: {
+        doctor: String(docId),
+        book: 'true',
+        ...(diag ? { diagnosis_uuid: diag } : {})
+      }
+    })
+  }
+
+  const handleSendMessage = async (doc: any) => {
+    if (isSubmitting.value) return
+    const docId = doc.id || doc.uuid
+    const diag = getFallbackDiagnosisUuid()
+    isSubmitting.value = true
+    activeChatDoctorUuid.value = doc.uuid
+    try {
+      const convRes = await conversationService.create({ doctor_id: docId })
+      const convUuid =
+        convRes?.data?.id || convRes?.id || convRes?.data?.uuid || convRes?.uuid
+      if (convUuid) {
+        if (diag) {
+          await conversationService.sendMessage(
+            convUuid,
+            `[SCAN_RESULT:${diag}]`
+          )
+          toast.success(`Scan findings shared with Dr. ${doc.last_name || 'Doctor'}!`)
+        }
+        await navigateTo(`/Patient/Messages/${convUuid}`)
         return
       }
     } catch (err: any) {
-      console.error('Failed to dispatch direct doctor booking:', err)
-      toast.error(err?.data?.message || err?.message || 'Could not process appointment request.')
+      console.error('Failed to dispatch doctor conversation:', err)
+      toast.error(err?.data?.message || err?.message || 'Could not start conversation.')
     } finally {
       isSubmitting.value = false
+      activeChatDoctorUuid.value = null
     }
   }
 
@@ -198,17 +193,23 @@
         </span>
       </AppButton>
 
-      <h1 class="truncate text-center text-base font-semibold text-gray-900 sm:text-xl">
-        {{
-          isDoctorRegistered
-            ? 'Your Attending Dermatologist'
-            : diagnosisUuid
-              ? actionType === 'chat'
-                ? 'Select Dermatologist for Chat'
-                : 'Select Dermatologist for Appointment'
-              : 'Select Dermatologist'
-        }}
-      </h1>
+      <div class="text-center min-w-0">
+        <h1 class="truncate text-base font-semibold text-gray-900 sm:text-xl">
+          {{
+            isDoctorRegistered
+              ? 'Your Attending Dermatologist'
+              : diagnosisUuid
+                ? 'Choose a Dermatologist for Consultation'
+                : 'Select Dermatologist'
+          }}
+        </h1>
+        <p
+          v-if="diagnosisUuid"
+          class="hidden sm:block text-xs text-gray-500 mt-0.5"
+        >
+          Send your unlocked scan findings directly or book an appointment with a specialist.
+        </p>
+      </div>
 
       <div class="w-8 shrink-0 sm:w-32"></div>
       <!-- Spacer for center alignment -->
@@ -228,7 +229,7 @@
 
       <div
         v-else
-        class="mx-auto flex max-w-5xl flex-col gap-3 pt-2.5 pb-6 sm:grid sm:grid-cols-1 sm:gap-5 sm:pt-3 sm:pb-0 md:grid-cols-2"
+        class="mx-auto flex max-w-5xl flex-col gap-4 pt-2.5 pb-6 sm:grid sm:grid-cols-1 sm:gap-5 sm:pt-3 sm:pb-0 md:grid-cols-2"
       >
         <div
           v-if="isDoctorRegistered"
@@ -247,8 +248,7 @@
         <div
           v-for="(doc, index) in allNearbyDoctors"
           :key="doc.uuid"
-          @click="handleSelect(doc)"
-          class="group relative flex cursor-pointer items-center gap-3.5 rounded-2xl border border-gray-100 bg-white p-4 shadow-xs transition-all duration-200 hover:border-gray-200 hover:shadow-sm active:scale-[0.99] sm:gap-5 sm:p-5"
+          class="group relative flex flex-col justify-between rounded-2xl border border-gray-100 bg-white p-4 shadow-xs transition-all duration-200 hover:border-gray-200 hover:shadow-sm sm:p-5"
         >
           <!-- Nearest Match Badge -->
           <div
@@ -263,71 +263,108 @@
             <span>Nearest Dermatologist</span>
           </div>
 
-          <!-- Doctor Avatar -->
-          <div class="relative shrink-0">
-            <img
-              :src="doc.avatar_path ? getStorageUrl(doc.avatar_path) : ''"
-              :onerror="`this.src='https://ui-avatars.com/api/?name=${encodeURIComponent((doc.first_name || 'D') + '+' + (doc.last_name || 'r'))}&background=7B5EF5&color=fff&size=256'`"
-              class="h-14 w-14 rounded-xl object-cover sm:h-16 sm:w-16"
-              alt="Doctor photo"
-            />
-          </div>
-
-          <!-- Doctor Details -->
-          <div class="min-w-0 flex-1">
-            <div class="flex flex-wrap items-center gap-1.5">
-              <h4
-                class="group-hover:text-primary truncate text-sm font-semibold text-gray-900 transition-colors sm:text-base"
-              >
-                Dr. {{ doc.first_name }} {{ doc.last_name }}
-              </h4>
-              <div
-                class="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 sm:text-xs"
+          <!-- Top Row: Avatar & Doctor Details -->
+          <div class="flex items-start gap-3.5 sm:gap-4">
+            <!-- Doctor Avatar -->
+            <div class="relative shrink-0">
+              <img
+                :src="doc.avatar_path ? getStorageUrl(doc.avatar_path) : ''"
+                :onerror="`this.src='https://ui-avatars.com/api/?name=${encodeURIComponent((doc.first_name || 'D') + '+' + (doc.last_name || 'r'))}&background=7B5EF5&color=fff&size=256'`"
+                class="h-14 w-14 rounded-2xl object-cover sm:h-16 sm:w-16"
+                alt="Doctor photo"
+              />
+              <span
+                class="absolute -right-1 -bottom-1 flex size-5 items-center justify-center rounded-full bg-emerald-500 shadow ring-2 ring-white"
               >
                 <Icon
-                  name="material-symbols:verified-rounded"
-                  size="13"
-                  class="shrink-0 text-emerald-600"
+                  name="lucide:check"
+                  class="size-3 text-white"
                 />
-                <span>Verified</span>
-              </div>
+              </span>
             </div>
 
-            <p
-              v-if="doc.affiliation"
-              class="mt-0.5 truncate text-xs font-normal text-gray-500"
-            >
-              {{ doc.affiliation }}
-            </p>
-
-            <div
-              class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-normal text-gray-500"
-            >
-              <div class="flex items-center gap-1 truncate">
-                <Icon
-                  name="material-symbols:location-on-outline"
-                  size="14"
-                  class="shrink-0 text-gray-400"
-                />
-                <span class="truncate">{{ doc.city }}, {{ doc.province }}</span>
-              </div>
-              <template v-if="doc.distance > 0">
-                <span class="text-gray-300">•</span>
-                <span class="font-medium text-gray-600"
-                  >{{ Math.round(doc.distance * 10) / 10 }} km away</span
+            <!-- Doctor Details -->
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <h4
+                  class="group-hover:text-primary truncate text-sm font-semibold text-gray-900 transition-colors sm:text-base"
                 >
-              </template>
+                  Dr. {{ doc.first_name }} {{ doc.last_name }}
+                </h4>
+                <div
+                  class="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 sm:text-xs"
+                >
+                  <Icon
+                    name="material-symbols:verified-rounded"
+                    size="13"
+                    class="shrink-0 text-emerald-600"
+                  />
+                  <span>Verified</span>
+                </div>
+              </div>
+
+              <p
+                v-if="doc.affiliation"
+                class="mt-0.5 truncate text-xs font-normal text-gray-500"
+              >
+                {{ doc.affiliation }}
+              </p>
+
+              <div
+                class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-normal text-gray-500"
+              >
+                <div class="flex items-center gap-1 truncate">
+                  <Icon
+                    name="material-symbols:location-on-outline"
+                    size="14"
+                    class="shrink-0 text-gray-400"
+                  />
+                  <span class="truncate">{{ doc.city }}, {{ doc.province }}</span>
+                </div>
+                <template v-if="doc.distance > 0">
+                  <span class="text-gray-300">•</span>
+                  <span class="font-medium text-gray-600"
+                    >{{ Math.round(doc.distance * 10) / 10 }} km away</span
+                  >
+                </template>
+              </div>
             </div>
           </div>
 
-          <!-- Select Arrow Button -->
-          <div
-            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-gray-100 bg-gray-50 text-gray-400 transition-colors group-hover:border-gray-200 group-hover:bg-gray-100 group-hover:text-gray-700 sm:h-9 sm:w-9"
-          >
-            <Icon
-              name="material-symbols:arrow-forward-rounded"
-              size="16"
-            />
+          <!-- Action Buttons: 50/50 Dual Actions -->
+          <div class="mt-4 grid grid-cols-2 gap-2.5 border-t border-gray-100 pt-3">
+            <button
+              type="button"
+              class="bg-primary hover:bg-primary/90 text-white min-w-0 flex h-9.5 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold shadow-xs transition-all active:scale-[0.98] disabled:opacity-60"
+              :disabled="isSubmitting"
+              @click="handleBookAppointment(doc)"
+            >
+              <Icon
+                name="lucide:calendar-plus"
+                class="size-3.5 shrink-0"
+              />
+              <span class="truncate">Book Appointment</span>
+            </button>
+            <button
+              type="button"
+              class="border-input hover:bg-muted/60 text-foreground min-w-0 flex h-9.5 cursor-pointer items-center justify-center gap-1.5 rounded-xl border bg-background px-3 text-xs font-semibold shadow-xs transition-all active:scale-[0.98] disabled:opacity-60"
+              :disabled="isSubmitting"
+              @click="handleSendMessage(doc)"
+            >
+              <Icon
+                v-if="activeChatDoctorUuid === doc.uuid"
+                name="lucide:loader-2"
+                class="size-3.5 shrink-0 animate-spin"
+              />
+              <Icon
+                v-else
+                name="lucide:message-circle"
+                class="size-3.5 shrink-0"
+              />
+              <span class="truncate">{{
+                activeChatDoctorUuid === doc.uuid ? 'Opening...' : 'Send Message'
+              }}</span>
+            </button>
           </div>
         </div>
       </div>

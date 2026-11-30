@@ -1,6 +1,7 @@
 <script setup lang="ts">
   import { authService } from '~/api/auth/AuthService'
   import { scanQuotaService } from '~/api/scanQuota/ScanQuotaService'
+  import { conversationService } from '~/api/conversation/ConversationService'
   import Button from '~/components/App/Button.vue'
   import { resolveApiBase } from '~/utils/resolveApiBase'
   import { useDoctorIntent } from '~/composables/useDoctorIntent'
@@ -9,7 +10,7 @@
     layout: 'auth-split-layout'
   })
 
-  const { getDoctorIntent } = useDoctorIntent()
+  const { getDoctorIntent, clearDoctorIntent } = useDoctorIntent()
   const doctorIntent = computed(() => getDoctorIntent())
 
   const form = reactive({
@@ -115,7 +116,15 @@
 
     const route = useRoute()
     const guestTokenCookie = useCookie<string | null>('da_guest_token')
-    const claimToken = (route.query.claim_scan as string) || guestTokenCookie.value
+    let claimToken = (route.query.claim_scan as string) || guestTokenCookie.value
+    if (!claimToken && import.meta.client) {
+      try {
+        const stored = localStorage.getItem('da_guest_scan_result')
+        if (stored) {
+          claimToken = JSON.parse(stored)?.guest_token || null
+        }
+      } catch (_) {}
+    }
 
     let targetUrl = `/${baseRole}`
 
@@ -123,14 +132,61 @@
       try {
         const claimRes = await scanQuotaService.claimGuestScan(claimToken)
         guestTokenCookie.value = null
+        if (import.meta.client) {
+          try {
+            localStorage.removeItem('da_guest_scan_result')
+          } catch (_) {}
+        }
         if (claimRes?.data?.uuid) {
-          toast.success('Your guest scan has been claimed and unlocked!')
-          if (userData?.terms_accepted_at) {
-            targetUrl = `/Patient/Records/${claimRes.data.uuid}`
+          const claimedUuid = claimRes.data.uuid
+          const intent = getDoctorIntent()
+
+          if (intent?.doctorUuid) {
+            clearDoctorIntent()
+            if (intent.action === 'message') {
+              try {
+                const convRes = await conversationService.create({ doctor_id: intent.doctorUuid })
+                const convUuid =
+                  convRes?.data?.id || convRes?.id || convRes?.data?.uuid || convRes?.uuid
+                if (convUuid) {
+                  await conversationService.sendMessage(convUuid, `[SCAN_RESULT:${claimedUuid}]`)
+                  toast.success(
+                    `Scan unlocked & shared with Dr. ${intent.doctorName || 'Doctor'}!`
+                  )
+                  targetUrl = `/Patient/Messages/${convUuid}`
+                } else {
+                  targetUrl = '/Patient/Messages'
+                }
+              } catch (convErr) {
+                console.error('Failed to auto-open conversation:', convErr)
+                targetUrl = `/Patient/Scan/SelectDoctor?diagnosis_uuid=${claimedUuid}`
+              }
+            } else {
+              toast.success('Your guest scan has been claimed and unlocked!')
+              targetUrl = `/Patient/Appointments?doctor=${intent.doctorUuid}&book=true&diagnosis_uuid=${claimedUuid}`
+            }
+          } else {
+            toast.success('Scan recovered and unlocked! Choose a dermatologist to consult.')
+            targetUrl = `/Patient/Scan/SelectDoctor?diagnosis_uuid=${claimedUuid}`
           }
         }
       } catch (e) {
         console.error('Failed to claim guest scan:', e)
+      }
+    } else if (baseRole === 'patient') {
+      const intent = getDoctorIntent()
+      const queryDiag = (route.query.diagnosis_uuid as string) || (route.query.diagnosis as string) || ''
+      const targetDiag = intent?.diagnosisUuid || queryDiag
+      const diagQ = targetDiag ? `&diagnosis_uuid=${targetDiag}` : ''
+      if (intent?.doctorUuid) {
+        clearDoctorIntent()
+        if (intent.action === 'message') {
+          targetUrl = `/Patient/Appointments?doctor=${intent.doctorUuid}&chat=true${diagQ}`
+        } else {
+          targetUrl = `/Patient/Appointments?doctor=${intent.doctorUuid}&book=true${diagQ}`
+        }
+      } else if (targetDiag) {
+        targetUrl = `/Patient/Scan/SelectDoctor?diagnosis_uuid=${targetDiag}`
       }
     }
 

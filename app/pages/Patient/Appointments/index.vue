@@ -200,17 +200,39 @@
   const selectedDoctorToBook = ref<any | null>(null)
   const selectedDiagnosisToBook = ref<string>('')
 
+  const getFallbackDiagnosisUuid = (): string => {
+    if (selectedDiagnosisToBook.value) return selectedDiagnosisToBook.value
+    const fromQuery = (route.query.diagnosis_uuid || route.query.diagnosis) as string
+    if (fromQuery) return fromQuery
+    if (import.meta.client) {
+      try {
+        const stored = localStorage.getItem('da_guest_scan_result')
+        if (stored) {
+          const parsed = JSON.parse(stored)
+          if (parsed?.diagnosis_uuid || parsed?.uuid) return parsed.diagnosis_uuid || parsed.uuid
+        }
+      } catch (_) {}
+    }
+    return ''
+  }
+
   const openBookingForDoctor = (doctor: any, diagnosisUuid?: string) => {
     selectedDoctorToBook.value = doctor
-    selectedDiagnosisToBook.value = diagnosisUuid || ''
+    selectedDiagnosisToBook.value = diagnosisUuid || getFallbackDiagnosisUuid()
     showBookModal.value = true
   }
 
-  const handleStartChatWithDoctor = async (doctor: any) => {
+  const handleStartChatWithDoctor = async (doctor: any, diagnosisUuid?: string) => {
     try {
-      const res = await conversationService.create({ doctor_id: doctor.id })
+      const res = await conversationService.create({ doctor_id: doctor.id || doctor.uuid })
       const uuid = res?.data?.id || res?.id || res?.data?.uuid || res?.uuid
       if (uuid) {
+        if (diagnosisUuid) {
+          try {
+            await conversationService.sendMessage(uuid, `[SCAN_RESULT:${diagnosisUuid}]`)
+            toast.success(`Scan findings shared with Dr. ${doctor.last_name || 'Doctor'}!`)
+          } catch (_) {}
+        }
         await navigateTo(`/patient/messages/${uuid}`)
       }
     } catch (e) {
@@ -223,9 +245,13 @@
     const doctorParam = route.query.doctor || route.query.doctor_uuid
     const shouldBook = route.query.book === 'true' || route.query.book === '1'
     const shouldChat = route.query.chat === 'true' || route.query.action === 'message'
-    const diagnosisParam = (route.query.diagnosis_uuid || route.query.diagnosis) as
-      | string
-      | undefined
+    const diagnosisParam =
+      ((route.query.diagnosis_uuid || route.query.diagnosis) as string | undefined) ||
+      getFallbackDiagnosisUuid()
+
+    if (diagnosisParam) {
+      selectedDiagnosisToBook.value = diagnosisParam
+    }
 
     if (doctorParam && shouldBook) {
       // Find doctor in current list
@@ -251,13 +277,13 @@
         d => String(d.id) === String(doctorParam) || d.uuid === doctorParam
       )
       if (doc) {
-        await handleStartChatWithDoctor(doc)
+        await handleStartChatWithDoctor(doc, diagnosisParam)
       } else {
         try {
           const res = await userService.show(String(doctorParam))
           const fetchedDoc = (res as any)?.data ?? res
           if (fetchedDoc) {
-            await handleStartChatWithDoctor(fetchedDoc)
+            await handleStartChatWithDoctor(fetchedDoc, diagnosisParam)
           }
         } catch (e) {
           console.warn('Could not auto-start chat for doctor query param:', doctorParam)
@@ -575,7 +601,7 @@
             >
               <button
                 type="button"
-                @click="openBookingForDoctor(doc)"
+                @click="openBookingForDoctor(doc, selectedDiagnosisToBook || (route.query.diagnosis_uuid as string))"
                 class="bg-primary hover:bg-primary/90 flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-bold text-white shadow-xs transition-all active:scale-95"
               >
                 <Icon
@@ -586,7 +612,7 @@
               </button>
               <button
                 type="button"
-                @click="handleStartChatWithDoctor(doc)"
+                @click="handleStartChatWithDoctor(doc, selectedDiagnosisToBook || (route.query.diagnosis_uuid as string))"
                 class="hover:bg-primary/10 text-primary border-primary/20 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border transition-all active:scale-95"
                 title="Message Dermatologist"
               >

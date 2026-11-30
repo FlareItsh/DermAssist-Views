@@ -17,6 +17,7 @@
     walkInPatientInfo,
     pendingPatientName,
     isProceededToResults,
+    isManualAssessment,
     saveActiveDiagnosisState,
     clearDiagnosis,
     resetScanner
@@ -24,6 +25,9 @@
   const { appointments, pendingAppointments, fetchAppointments } = useAppointments()
   const { fullName: authFullName } = useAuth()
   const userName = computed(() => authFullName.value || useCookie('user_name').value || '')
+
+  const isManualMode = computed(() => isManualAssessment.value && !currentDiagnosis.value)
+  const hasActiveSession = computed(() => Boolean(currentDiagnosis.value) || isManualMode.value)
 
   const showConfirmDiscardModal = ref(false)
   const isCompleted = ref(false)
@@ -71,8 +75,8 @@
   }
 
   onBeforeRouteLeave((to, from, next) => {
-    if (isCompleted.value || !currentDiagnosis.value) {
-      if (isCompleted.value && currentDiagnosis.value) {
+    if (isCompleted.value || !hasActiveSession.value) {
+      if (isCompleted.value && hasActiveSession.value) {
         resetScanner()
       }
       next()
@@ -84,7 +88,7 @@
   })
 
   const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-    if (!isCompleted.value && currentDiagnosis.value) {
+    if (!isCompleted.value && hasActiveSession.value) {
       e.preventDefault()
       e.returnValue = ''
     }
@@ -191,6 +195,15 @@
     return isUuid(candidate) ? candidate : null
   })
 
+  const referenceAppointment = computed(() => {
+    if (!appointmentUuid.value) return null
+    return (
+      appointments.value.find(
+        a => a.uuid === appointmentUuid.value || a.id === appointmentUuid.value
+      ) || null
+    )
+  })
+
   definePageMeta({
     ssr: false,
     layout: 'dashboard-sidebar-layout'
@@ -201,13 +214,15 @@
       window.addEventListener('beforeunload', handleBeforeUnload)
     }
 
-    if (
-      !currentDiagnosis.value ||
-      !isScanned.value ||
-      isHealthyState.value ||
-      isNoneState.value ||
-      !patientUuid.value
-    ) {
+    const canEnterManual = isManualMode.value && Boolean(patientUuid.value)
+    const canEnterScanned =
+      Boolean(currentDiagnosis.value) &&
+      isScanned.value &&
+      !isHealthyState.value &&
+      !isNoneState.value &&
+      Boolean(patientUuid.value)
+
+    if (!canEnterManual && !canEnterScanned) {
       navigateTo('/Doctor/Scan')
     } else {
       isProceededToResults.value = true
@@ -278,12 +293,15 @@
 
       <div class="flex shrink-0 items-center gap-3 sm:gap-6">
         <div class="flex flex-col items-end">
-          <span class="text-[9px] font-black tracking-widest text-gray-400 uppercase sm:text-[10px]"
-            >Diagnosis ID</span
+          <span
+            class="text-[9px] font-black tracking-widest text-gray-400 uppercase sm:text-[10px]"
+            >{{ isManualMode ? 'Assessment Mode' : 'Diagnosis ID' }}</span
           >
-          <span class="font-mono text-[11px] font-bold text-gray-600 sm:text-xs"
-            >#{{ currentDiagnosis?.uuid?.slice(0, 8) || 'PENDING' }}</span
-          >
+          <span class="font-mono text-[11px] font-bold text-gray-600 sm:text-xs">{{
+            isManualMode
+              ? 'MANUAL (NO SCAN)'
+              : `#${currentDiagnosis?.uuid?.slice(0, 8) || 'PENDING'}`
+          }}</span>
         </div>
       </div>
     </header>
@@ -292,18 +310,22 @@
     <main class="min-h-0 flex-1">
       <ClientOnly>
         <AppModalDiagnosisFindingsDetailed
-          v-if="currentDiagnosis"
+          v-if="currentDiagnosis || isManualMode"
           role="doctor"
+          :is-manual-mode="isManualMode"
+          :reference-appointment="referenceAppointment"
           :condition-name="
-            isNoneState
-              ? 'None'
-              : isOutOfScopeState
-                ? 'OutOfScope'
-                : isInconclusiveState
-                  ? 'Inconclusive'
-                  : isHealthyState
-                    ? 'Clear'
-                    : currentDiagnosis?.label
+            isManualMode
+              ? 'Clinical Assessment'
+              : isNoneState
+                ? 'None'
+                : isOutOfScopeState
+                  ? 'OutOfScope'
+                  : isInconclusiveState
+                    ? 'Inconclusive'
+                    : isHealthyState
+                      ? 'Clear'
+                      : currentDiagnosis?.label
           "
           :patient-name="patientName"
           :age="patientAge"

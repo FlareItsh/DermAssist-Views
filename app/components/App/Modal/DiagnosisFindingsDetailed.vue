@@ -31,8 +31,13 @@
   const patientAge = ref<string | number | null>(null)
   const { getStorageUrl } = useStorage()
   const { appointments, pendingAppointments, declinedAppointments } = useAppointments()
-  const { patientUuid, pendingPatientRegistration, currentDiagnosis, saveActiveDiagnosisState } =
-    useDiagnosis()
+  const {
+    patientUuid,
+    pendingPatientRegistration,
+    currentDiagnosis,
+    previewImage,
+    saveActiveDiagnosisState
+  } = useDiagnosis()
   const { selectedDoctorUuid, clearSelection } = useDoctorSelection()
   const { generatePin, generateTemporaryPassword, copyToClipboard } = usePasswordGenerator()
   const showNewAccountPassword = ref(false)
@@ -156,7 +161,62 @@
     diagnosisUuid?: string
     appointmentUuid?: string
     isNewScan?: boolean
+    isManualMode?: boolean
+    referenceAppointment?: any
   }>()
+
+  const isReferenceViewerOpen = ref(false)
+  const referenceViewerTab = ref<'intake' | 'home'>('intake')
+
+  const effectiveIntakeScan = computed(() => {
+    const refIntake = props.referenceAppointment?.intake_scan || null
+    if (currentDiagnosis.value && !props.isManualMode) {
+      const diag = currentDiagnosis.value as any
+      const resolvedImagePath =
+        diag.image_path ||
+        previewImage.value ||
+        refIntake?.image_path ||
+        props.referenceAppointment?.intake_scan_image ||
+        null
+
+      if (resolvedImagePath) {
+        return {
+          ...diag,
+          image_path: resolvedImagePath,
+          scan_type: diag.scan_type || 'in_clinic',
+          user:
+            diag.user ||
+            (props.role === 'doctor' && userName.value
+              ? { first_name: userName.value, last_name: '', role: { slug: 'doctor' } }
+              : null)
+        }
+      }
+    }
+    return refIntake
+  })
+
+  const effectiveHomeScan = computed(() => {
+    const refHome = props.referenceAppointment?.home_scan || null
+    if (!refHome) return null
+    const intake = effectiveIntakeScan.value
+    if (
+      intake &&
+      ((refHome.uuid && intake.uuid && refHome.uuid === intake.uuid) ||
+        (refHome.id && intake.id && refHome.id === intake.id))
+    ) {
+      return null
+    }
+    return refHome
+  })
+
+  const hasClinicalHubScans = computed(() =>
+    Boolean(effectiveIntakeScan.value || effectiveHomeScan.value)
+  )
+
+  const openReferenceViewer = (tab: 'intake' | 'home') => {
+    referenceViewerTab.value = tab
+    isReferenceViewerOpen.value = true
+  }
 
   const emit = defineEmits<{
     (e: 'close'): void
@@ -1334,16 +1394,27 @@
                 class="text-foreground text-xl leading-tight font-bold tracking-tight sm:text-2xl lg:text-3xl"
               >
                 {{
-                  activeDisease === 'None'
-                    ? 'Non-Skin/No Skin Disease Detected'
-                    : activeDisease === 'OutOfScope'
-                      ? 'Out-of-Scope Condition'
-                      : activeDisease === 'Inconclusive'
-                        ? 'Inconclusive Finding'
-                        : activeDisease
+                  props.isManualMode
+                    ? 'Manual Clinical Assessment'
+                    : activeDisease === 'None'
+                      ? 'Non-Skin/No Skin Disease Detected'
+                      : activeDisease === 'OutOfScope'
+                        ? 'Out-of-Scope Condition'
+                        : activeDisease === 'Inconclusive'
+                          ? 'Inconclusive Finding'
+                          : activeDisease
                 }}
               </h1>
-              <template v-if="activeDisease === 'OutOfScope'">
+              <AppBadge
+                v-if="props.isManualMode"
+                color="primary"
+                variant="subtle"
+                size="sm"
+                :uppercase="false"
+              >
+                Physical Examination • No AI Scan
+              </AppBadge>
+              <template v-else-if="activeDisease === 'OutOfScope'">
                 <AppBadge
                   color="purple"
                   size="sm"
@@ -1376,7 +1447,7 @@
               </AppBadge>
 
               <!-- Doctor Clinical Appeal Trigger Button / Dynamic Status -->
-              <template v-if="props.role === 'doctor'">
+              <template v-if="props.role === 'doctor' && !props.isManualMode">
                 <!-- State A: Active Appeal - Pending Moderation -->
                 <button
                   v-if="activeAppeal && activeAppeal.status === 'pending'"
@@ -1505,6 +1576,7 @@
 
       <!-- Statistical Findings Component (Top - Mobile & Tablet Only) -->
       <div
+        v-if="!props.isManualMode"
         class="mb-6 rounded-xl border border-gray-200 bg-white p-4 shadow-xs sm:mb-8 sm:p-6 lg:hidden"
       >
         <div class="mb-4 flex items-center justify-between sm:mb-6">
@@ -1984,7 +2056,12 @@
 
       <!-- Standard AI Retraining Dataset checkbox (Acne / Eczema / Herpes only) -->
       <div
-        v-if="props.role === 'doctor' && patientConsentedToDataset && !isOutOfScopeFromDiagnosis"
+        v-if="
+          props.role === 'doctor' &&
+          !props.isManualMode &&
+          patientConsentedToDataset &&
+          !isOutOfScopeFromDiagnosis
+        "
         class="mb-6 flex w-fit items-center gap-2.5 rounded-lg border border-gray-200 bg-white px-3.5 py-2 shadow-xs sm:mb-8"
       >
         <input
@@ -2008,7 +2085,12 @@
 
       <!-- Out-of-Scope Research Dataset checkbox (mirrors existing, separate storage) -->
       <div
-        v-if="props.role === 'doctor' && patientConsentedToDataset && isOutOfScopeFromDiagnosis"
+        v-if="
+          props.role === 'doctor' &&
+          !props.isManualMode &&
+          patientConsentedToDataset &&
+          isOutOfScopeFromDiagnosis
+        "
         class="mb-6 flex w-fit items-center gap-2.5 rounded-lg border border-gray-200 bg-white px-3.5 py-2 shadow-xs sm:mb-8"
       >
         <input
@@ -2036,6 +2118,18 @@
         v-if="props.role === 'doctor'"
         class="flex flex-col gap-6 sm:gap-8"
       >
+        <!-- Unified Clinical Imaging Hub (Doctor/Intake Scan + Patient Home Scan side-by-side) -->
+        <AppClinicalImagingHub
+          v-if="hasClinicalHubScans"
+          role="doctor"
+          :intake-scan="effectiveIntakeScan"
+          :home-scan="effectiveHomeScan"
+          :patient-name="editablePatientName || props.patientName || ''"
+          :enable-sticky-dock="true"
+          @inspect="openReferenceViewer"
+          @capture="navigateTo('/Doctor/Scan')"
+        />
+
         <AppClinicalNoteForm
           :appointment-uuid="props.appointmentUuid"
           :diagnosis-id="props.diagnosis?.id || null"
@@ -2362,6 +2456,7 @@
 
     <!-- Right Column: Findings & Doctors -->
     <div
+      v-if="!props.isManualMode"
       class="relative top-0 flex w-full shrink-0 flex-col gap-6 self-start border-t border-gray-200 bg-gray-50/40 px-0 py-4 sm:py-6 lg:sticky lg:min-h-[500px] lg:w-[420px] lg:gap-6 lg:border-t-0 lg:border-l lg:border-gray-200 lg:bg-gray-50/40 lg:p-6 lg:pb-8 xl:w-[480px] xl:gap-8 xl:p-8"
     >
       <!-- Statistical Findings Component (Right Column - Desktop Only) -->
@@ -3411,5 +3506,17 @@
 
     <!-- PDF Export Feature Upgrade Modal -->
     <PdfExportUpgradeModal v-model="showExportUpgradeModal" />
+
+    <!-- Clinical Scan Viewer Lightbox (Doctor/Intake Scan + Patient Home Scan) -->
+    <AppModalClinicalScanViewerModal
+      v-if="props.role === 'doctor' && hasClinicalHubScans"
+      :is-open="isReferenceViewerOpen"
+      :intake-scan="effectiveIntakeScan"
+      :home-scan="effectiveHomeScan"
+      :initial-tab="referenceViewerTab"
+      :patient-name="editablePatientName || props.patientName || ''"
+      :can-retake="false"
+      @close="isReferenceViewerOpen = false"
+    />
   </div>
 </template>

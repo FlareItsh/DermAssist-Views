@@ -5,6 +5,15 @@
   import { authService } from '~/api/auth/AuthService'
   import { useAuth } from '~/composables/useAuth'
 
+  const props = withDefaults(
+    defineProps<{
+      role?: 'doctor' | 'secretary'
+    }>(),
+    {
+      role: 'doctor'
+    }
+  )
+
   const route = useRoute()
   const { searchQuery } = useSearch()
   const { getStorageUrl } = useStorage()
@@ -13,20 +22,49 @@
   const { todayAppointments } = useAppointments()
   const { uuid: authUserUuid } = useAuth()
 
+  const isSecretary = computed(() => props.role === 'secretary')
+  const rolePrefix = computed(() => (isSecretary.value ? 'secretary' : 'doctor'))
+  const homeRoute = computed(() => (isSecretary.value ? '/secretary' : '/doctor'))
+  const notificationsRoute = computed(() =>
+    isSecretary.value ? '/secretary/notifications' : '/doctor/notifications'
+  )
+
   const { data: response } = userService.useShow(() => authUserUuid.value, {
     key: `userProfile-${authUserUuid.value}`
   })
 
   const user = computed(() => (response.value as any)?.data ?? response.value)
-  const doctorInitial = computed(() =>
-    String(user.value?.first_name || user.value?.last_name || 'D')
+  const userInitial = computed(() =>
+    String(user.value?.first_name || user.value?.last_name || (isSecretary.value ? 'S' : 'D'))
       .charAt(0)
       .toUpperCase()
   )
-  const doctorDisplayName = computed(() => {
+  const greetingName = computed(() => {
+    if (isSecretary.value) {
+      return user.value?.first_name || user.value?.last_name || 'Secretary'
+    }
     const surname = user.value?.last_name || user.value?.first_name
     return surname ? `Dr. ${surname}` : 'Doctor'
   })
+  const profileDisplayName = computed(() => {
+    if (isSecretary.value) {
+      const fullName = [user.value?.first_name, user.value?.last_name].filter(Boolean).join(' ')
+      return fullName || 'Secretary'
+    }
+    return greetingName.value
+  })
+  const dashboardSubtitle = computed(() => {
+    if (todayAppointments.value.length > 0) {
+      const count = todayAppointments.value.length
+      return `You have ${count} appointment${count === 1 ? '' : 's'} scheduled today.`
+    }
+    return isSecretary.value
+      ? "Ready to manage today's clinic schedule?"
+      : "Ready for today's clinical consultations?"
+  })
+  const searchPlaceholder = computed(() =>
+    isSecretary.value ? 'Search patients, appointments...' : 'Search patients, conditions...'
+  )
 
   const unreadCount = computed(() => unreadNotifications.value.length)
   const avatarError = ref(false)
@@ -76,7 +114,7 @@
 
   const isDashboard = computed(() => {
     const path = route.path.toLowerCase().replace(/\/$/, '')
-    return path === '/doctor'
+    return path === homeRoute.value
   })
 
   const greeting = ref('Good day')
@@ -140,7 +178,9 @@
   onMounted(() => {
     updateGreeting()
     greetingTimer = setInterval(updateGreeting, 60000)
-    fetchPublishedPatchNotes()
+    if (!isSecretary.value) {
+      fetchPublishedPatchNotes()
+    }
 
     const mainContent = document.getElementById('main-content')
     if (mainContent) {
@@ -165,8 +205,9 @@
 
 <template>
   <div
-    class="relative z-50 w-full lg:hidden"
-    id="doctor-mobile-header"
+    class="relative z-50 w-full"
+    :class="isSecretary ? 'md:hidden' : 'lg:hidden'"
+    :id="`${rolePrefix}-mobile-header`"
     ref="headerRoot"
   >
     <!-- FIXED TOP ROW -->
@@ -189,9 +230,9 @@
 
       <div class="relative z-20 flex items-center justify-between">
         <NuxtLink
-          to="/doctor"
+          :to="homeRoute"
           class="flex items-center"
-          id="doctor-mobile-logo"
+          :id="`${rolePrefix}-mobile-logo`"
         >
           <NuxtImg
             src="/DA_Logo.png"
@@ -203,7 +244,7 @@
         <div class="flex items-center gap-2.5">
           <!-- What's New Pill -->
           <NuxtLink
-            v-if="hasUnseenUpdate"
+            v-if="!isSecretary && hasUnseenUpdate"
             to="/doctor/updates"
             id="doctor-mobile-whats-new"
             class="flex items-center gap-1.5 rounded-full border border-white/30 bg-white/20 px-3 py-1.5 text-xs font-bold text-white shadow-xs transition-all hover:bg-white/30 active:scale-95"
@@ -224,8 +265,8 @@
 
           <!-- Notification Bell -->
           <NuxtLink
-            to="/doctor/notifications"
-            id="doctor-mobile-notifications"
+            :to="notificationsRoute"
+            :id="`${rolePrefix}-mobile-notifications`"
             class="relative flex h-11 w-11 items-center justify-center rounded-full border-2 border-white/40 bg-white/20 text-white transition-all hover:bg-white/30 focus:outline-none"
             title="Notifications"
           >
@@ -245,7 +286,7 @@
           <div class="relative">
             <button
               type="button"
-              id="doctor-mobile-avatar"
+              :id="`${rolePrefix}-mobile-avatar`"
               @click="toggleDropdown"
               class="relative z-50 flex h-11 w-11 cursor-pointer items-center justify-center overflow-hidden rounded-full border-2 border-white/40 bg-white/20 focus:outline-none"
             >
@@ -259,23 +300,24 @@
               <span
                 v-else
                 class="text-sm font-bold text-white"
-                >{{ doctorInitial }}</span
+                >{{ userInitial }}</span
               >
             </button>
 
             <!-- Modern Touch-first Mobile Profile Sheet -->
             <AppMobileProfileSheet
               v-model="isDropdownOpen"
-              role="doctor"
-              :display-name="doctorDisplayName"
+              :role="rolePrefix"
+              :display-name="profileDisplayName"
               :email="user?.email"
               :avatar-url="
                 (user?.avatar_url || user?.avatar_path) && !avatarError
                   ? getStorageUrl(user.avatar_url || user.avatar_path)
                   : null
               "
-              :initial="doctorInitial"
-              :has-unseen-update="hasUnseenUpdate"
+              :initial="userInitial"
+              :show-whats-new="!isSecretary"
+              :has-unseen-update="!isSecretary && hasUnseenUpdate"
               @logout="triggerLogout"
             />
           </div>
@@ -310,14 +352,10 @@
             {{ todayLabel }}
           </p>
           <h1 class="mt-1 text-[28px] leading-tight font-black text-white sm:text-3xl">
-            {{ greeting }}, {{ doctorDisplayName }}
+            {{ greeting }}, {{ greetingName }}
           </h1>
           <p class="mt-1 text-sm text-white/70">
-            {{
-              todayAppointments.length > 0
-                ? `You have ${todayAppointments.length} appointment${todayAppointments.length === 1 ? '' : 's'} scheduled today.`
-                : "Ready for today's clinical consultations?"
-            }}
+            {{ dashboardSubtitle }}
           </p>
         </div>
 
@@ -338,9 +376,9 @@
               size="18"
             />
             <input
-              id="doctor-mobile-search"
+              :id="`${rolePrefix}-mobile-search`"
               type="text"
-              placeholder="Search patients, conditions..."
+              :placeholder="searchPlaceholder"
               v-model="searchQuery"
               class="min-w-0 flex-1 bg-transparent text-sm font-medium text-white placeholder-white/50 outline-none"
             />

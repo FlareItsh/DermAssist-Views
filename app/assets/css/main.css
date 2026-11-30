@@ -181,6 +181,8 @@ body[data-modal-open='true'] #app-mobile-bottom-nav {
 
 body.modal-open #doctor-mobile-header,
 body[data-modal-open='true'] #doctor-mobile-header,
+body.modal-open #secretary-mobile-header,
+body[data-modal-open='true'] #secretary-mobile-header,
 body.modal-open #patient-hero-header,
 body[data-modal-open='true'] #patient-hero-header {
   pointer-events: none !important;

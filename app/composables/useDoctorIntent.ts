@@ -3,6 +3,8 @@ export interface DoctorIntent {
   doctorName: string
   doctorAvatarUrl?: string | null
   action: 'appointment' | 'message'
+  guestToken?: string | null
+  diagnosisUuid?: string | null
 }
 
 export const useDoctorIntent = () => {
