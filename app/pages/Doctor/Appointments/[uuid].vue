@@ -160,17 +160,18 @@
   const exceptionCategory = ref('patient_refusal')
   const exceptionReason = ref('')
 
-  // In-Consultation Scanner Drawer State
+  // In-Consultation Scanner Drawer & Clinical Scan Viewer State
   const showScanDrawer = ref(false)
-  const showImageZoomModal = ref(false)
-  const zoomImageUrl = ref('')
+  const showScanViewerModal = ref(false)
+  const scanViewerInitialTab = ref<'intake' | 'home'>('intake')
 
-  const openImageModal = (url: string) => {
-    zoomImageUrl.value = url
-    showImageZoomModal.value = true
+  const openScanViewer = (tab: 'intake' | 'home' = 'intake') => {
+    scanViewerInitialTab.value = tab
+    showScanViewerModal.value = true
   }
 
   const handleStartInClinicScan = () => {
+    showScanViewerModal.value = false
     showScanDrawer.value = true
   }
 
@@ -458,205 +459,21 @@
       </div>
 
       <!-- ═════════════════════════════════════════════════════════════
-           Unified Clinical Imaging Hub: Assistive & Non-Blocking
+           Unified Clinical Imaging Hub: Non-Overriding Dual-Scan + Sticky Dock
            ═════════════════════════════════════════════════════════════ -->
-      <div class="space-y-4">
-        <!-- Case A: In-Clinic or Secretary Intake Scan Attached -->
-        <div
-          v-if="hasInClinicScan"
-          class="relative overflow-hidden rounded-3xl border border-emerald-100 bg-linear-to-br from-emerald-50/70 via-white to-teal-50/30 p-5 shadow-xs transition-all sm:p-6"
-        >
-          <div class="relative flex items-start gap-3.5 sm:gap-4">
-            <div
-              v-if="appointment.in_clinic_diagnosis?.image_path"
-              class="h-16 w-16 shrink-0 cursor-pointer overflow-hidden rounded-2xl border-2 border-emerald-200/80 bg-white shadow-2xs transition-all hover:scale-105 sm:h-20 sm:w-20"
-              @click="openImageModal(getStorageUrl(appointment.in_clinic_diagnosis.image_path))"
-              title="Click to view full photo"
-            >
-              <img
-                :src="getStorageUrl(appointment.in_clinic_diagnosis.image_path)"
-                class="h-full w-full object-cover"
-              />
-            </div>
-            <div
-              v-else
-              class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-emerald-200/80 bg-emerald-100/80 text-emerald-700 shadow-2xs"
-            >
-              <Icon
-                name="lucide:check-circle-2"
-                class="text-2xl"
-              />
-            </div>
-
-            <div class="min-w-0 flex-1 space-y-2">
-              <div class="flex flex-wrap items-center gap-2">
-                <h3 class="text-sm font-bold tracking-tight text-gray-900 sm:text-base">
-                  Clinical Lesion Scan Verified
-                </h3>
-                <span
-                  class="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-emerald-700 uppercase"
-                >
-                  <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
-                  Active Consultation Scan
-                </span>
-                <span
-                  v-if="appointment.in_clinic_diagnosis?.confidence"
-                  class="rounded-full bg-emerald-100/80 px-2 py-0.5 text-[10px] font-bold text-emerald-800"
-                >
-                  {{ Math.round(Number(appointment.in_clinic_diagnosis.confidence) * 100) }}% AI
-                  Confidence
-                </span>
-              </div>
-
-              <p class="text-xs leading-relaxed text-gray-600 sm:text-[13px]">
-                Pre-loaded clinical finding:
-                <strong class="font-bold text-gray-900">{{
-                  appointment.in_clinic_diagnosis?.label || appointment.info
-                }}</strong
-                >. Automatically referenced in clinical notes.
-              </p>
-
-              <div class="pt-1">
-                <AppButton
-                  variant="unstyled"
-                  size="unstyled"
-                  rounded="unstyled"
-                  class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-emerald-200/90 bg-white px-3.5 py-1.5 text-xs font-bold text-emerald-800 shadow-2xs transition-all hover:bg-emerald-50 active:scale-95"
-                  @click="handleStartInClinicScan"
-                >
-                  <Icon
-                    name="lucide:camera"
-                    class="text-sm text-emerald-600"
-                  />
-                  <span>Add / Retake Scan</span>
-                </AppButton>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Case B: Patient Pre-Consultation Home Scan (Context Only) -->
-        <div
-          v-else-if="hasHomeContextScan"
-          class="relative overflow-hidden rounded-3xl border border-indigo-100 bg-linear-to-br from-indigo-50/70 via-white to-blue-50/30 p-5 shadow-xs transition-all sm:p-6"
-        >
-          <div class="relative flex items-start gap-3.5 sm:gap-4">
-            <div
-              v-if="appointment.diagnosis?.image_path"
-              class="h-16 w-16 shrink-0 cursor-pointer overflow-hidden rounded-2xl border-2 border-indigo-200/80 bg-white shadow-2xs transition-all hover:scale-105 sm:h-20 sm:w-20"
-              @click="openImageModal(getStorageUrl(appointment.diagnosis.image_path))"
-              title="Click to view full photo"
-            >
-              <img
-                :src="getStorageUrl(appointment.diagnosis.image_path)"
-                class="h-full w-full object-cover"
-              />
-            </div>
-            <div
-              v-else
-              class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-indigo-200/80 bg-indigo-100/80 text-indigo-700 shadow-2xs"
-            >
-              <Icon
-                name="lucide:info"
-                class="text-2xl"
-              />
-            </div>
-
-            <div class="min-w-0 flex-1 space-y-2">
-              <div class="flex flex-wrap items-center gap-2">
-                <h3 class="text-sm font-bold tracking-tight text-gray-900 sm:text-base">
-                  Patient Pre-Consultation Home Scan
-                </h3>
-                <span
-                  class="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-indigo-700 uppercase"
-                >
-                  Context Reference
-                </span>
-                <span
-                  v-if="appointment.diagnosis?.confidence"
-                  class="rounded-full bg-indigo-100/80 px-2 py-0.5 text-[10px] font-bold text-indigo-800"
-                >
-                  {{ Math.round(Number(appointment.diagnosis.confidence) * 100) }}% AI Confidence
-                </span>
-              </div>
-
-              <p class="text-xs leading-relaxed text-gray-600 sm:text-[13px]">
-                Patient captured a self-assessment photo prior to consultation:
-                <strong class="font-bold text-gray-900">{{
-                  appointment.diagnosis?.label || appointment.info
-                }}</strong
-                >. You may use this finding directly or capture an in-clinic scan.
-              </p>
-
-              <div class="pt-1">
-                <AppButton
-                  variant="solid"
-                  size="sm"
-                  class="flex cursor-pointer items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-indigo-700 hover:shadow-sm active:scale-95"
-                  @click="handleStartInClinicScan"
-                >
-                  <Icon
-                    name="lucide:camera"
-                    class="text-sm"
-                  />
-                  <span>Capture In-Clinic Scan (Optional)</span>
-                </AppButton>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Case C: Clinical Examination (Scan Optional) -->
-        <div
-          v-else
-          class="relative overflow-hidden rounded-3xl border border-gray-200/80 bg-linear-to-br from-gray-50/70 via-white to-gray-50/30 p-5 shadow-xs transition-all sm:p-6"
-        >
-          <div class="relative flex items-start gap-3.5 sm:gap-4">
-            <div
-              class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-gray-200 bg-gray-100 text-gray-600 shadow-2xs sm:h-12 sm:w-12"
-            >
-              <Icon
-                name="lucide:camera"
-                class="text-xl sm:text-2xl"
-              />
-            </div>
-
-            <div class="min-w-0 flex-1 space-y-2">
-              <div class="flex flex-wrap items-center gap-2">
-                <h3 class="text-sm font-bold tracking-tight text-gray-900 sm:text-base">
-                  Clinical Examination
-                </h3>
-                <span
-                  class="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-gray-100 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-gray-600 uppercase"
-                >
-                  Scan Optional
-                </span>
-              </div>
-
-              <p class="text-xs leading-relaxed text-gray-600 sm:text-[13px]">
-                No lesion photo attached for this encounter. You can proceed directly with physical
-                examination and clinical notes, or capture an in-clinic scan if needed.
-              </p>
-
-              <div class="flex flex-wrap items-center gap-2.5 pt-1">
-                <AppButton
-                  variant="unstyled"
-                  size="unstyled"
-                  rounded="unstyled"
-                  class="flex cursor-pointer items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-bold text-indigo-700 shadow-2xs transition-all hover:bg-indigo-100 active:scale-95"
-                  @click="handleStartInClinicScan"
-                >
-                  <Icon
-                    name="lucide:camera"
-                    class="text-sm text-indigo-600"
-                  />
-                  <span>Capture In-Clinic Scan (Optional)</span>
-                </AppButton>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
+      <AppClinicalImagingHub
+        :intake-scan="appointment.intake_scan || appointment.in_clinic_diagnosis"
+        :home-scan="appointment.home_scan"
+        :fallback-label="appointment.info"
+        :patient-name="appointment.doctor"
+        role="doctor"
+        :has-scan-exception="hasScanException"
+        :scan-exception-reason="appointment.scan_exception_reason"
+        :enable-sticky-dock="true"
+        @inspect="openScanViewer"
+        @capture="handleStartInClinicScan"
+        @open-exception="handleOpenExceptionModal"
+      />
 
       <!-- Clinical Note Form -->
       <AppClinicalNoteForm
@@ -803,32 +620,16 @@
       @scan-completed="handleScanCompleted"
     />
 
-    <!-- Clinical Image Zoom Preview Modal -->
-    <Teleport to="body">
-      <div
-        v-if="showImageZoomModal"
-        class="fixed inset-0 z-[140] flex items-center justify-center bg-black/85 p-4 backdrop-blur-xs"
-        @click.self="showImageZoomModal = false"
-      >
-        <div
-          class="relative max-h-[90vh] max-w-4xl overflow-hidden rounded-3xl bg-black shadow-2xl"
-        >
-          <button
-            type="button"
-            @click="showImageZoomModal = false"
-            class="absolute top-4 right-4 z-10 rounded-full bg-black/60 p-2 text-white hover:bg-black/90"
-          >
-            <Icon
-              name="lucide:x"
-              class="text-xl"
-            />
-          </button>
-          <img
-            :src="zoomImageUrl"
-            class="max-h-[85vh] w-auto object-contain"
-          />
-        </div>
-      </div>
-    </Teleport>
+    <!-- Full Clinical Scan Viewer Modal (Zoom/Pan + Dual-Scan Switcher) -->
+    <AppModalClinicalScanViewerModal
+      :is-open="showScanViewerModal"
+      :intake-scan="appointment?.intake_scan || appointment?.in_clinic_diagnosis"
+      :home-scan="appointment?.home_scan"
+      :initial-tab="scanViewerInitialTab"
+      :patient-name="appointment?.doctor"
+      :can-retake="true"
+      @close="showScanViewerModal = false"
+      @retake="handleStartInClinicScan"
+    />
   </div>
 </template>

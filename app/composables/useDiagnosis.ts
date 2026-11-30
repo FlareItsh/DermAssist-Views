@@ -285,6 +285,7 @@ const currentDiagnosis = ref<DiagnosisResult | null>(null)
 const isScanning = ref(false)
 const isScanned = ref(false)
 const isProceededToResults = ref(false)
+const isManualAssessment = ref(false)
 export interface PendingPatientRegistration {
   firstName: string
   middleName?: string
@@ -348,6 +349,7 @@ const resetScannerInMemory = () => {
   isScanning.value = false
   isScanned.value = false
   isProceededToResults.value = false
+  isManualAssessment.value = false
   qualityError.value = null
   previewImage.value = null
   selectedFile.value = null
@@ -386,6 +388,8 @@ const restoreActiveDiagnosisState = () => {
         if (typeof parsed.isScanned === 'boolean') isScanned.value = parsed.isScanned
         if (typeof parsed.isProceededToResults === 'boolean')
           isProceededToResults.value = parsed.isProceededToResults
+        if (typeof parsed.isManualAssessment === 'boolean')
+          isManualAssessment.value = parsed.isManualAssessment
         if (parsed.previewImage) previewImage.value = parsed.previewImage
         if (parsed.patientUuid) patientUuid.value = parsed.patientUuid
         if (parsed.appointmentUuid) {
@@ -425,6 +429,7 @@ const saveActiveDiagnosisState = () => {
     if (
       currentDiagnosis.value ||
       isScanned.value ||
+      isManualAssessment.value ||
       previewImage.value ||
       patientUuid.value ||
       appointmentUuid.value ||
@@ -439,6 +444,7 @@ const saveActiveDiagnosisState = () => {
           currentDiagnosis: currentDiagnosis.value,
           isScanned: isScanned.value,
           isProceededToResults: isProceededToResults.value,
+          isManualAssessment: isManualAssessment.value,
           previewImage: previewImage.value,
           patientUuid: patientUuid.value,
           appointmentUuid: appointmentUuid.value,
@@ -599,6 +605,7 @@ export const useDiagnosis = () => {
     currentDiagnosis.value = data
     isScanned.value = true
     isProceededToResults.value = false
+    isManualAssessment.value = false
     saveActiveDiagnosisState()
   }
 
@@ -606,6 +613,7 @@ export const useDiagnosis = () => {
     currentDiagnosis.value = null
     isScanned.value = false
     isProceededToResults.value = false
+    isManualAssessment.value = false
     saveActiveDiagnosisState()
   }
 
@@ -633,6 +641,7 @@ export const useDiagnosis = () => {
     isScanning,
     isScanned,
     isProceededToResults,
+    isManualAssessment,
     qualityError,
     previewImage,
     selectedFile,

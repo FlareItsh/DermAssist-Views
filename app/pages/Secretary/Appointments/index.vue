@@ -76,6 +76,15 @@
     navigateTo(`/Secretary/Scan?appointment_uuid=${apptUuid}&patient_uuid=${patientUuid}`)
   }
 
+  // Clinical Scan Viewer Modal State
+  const scanViewerAppt = ref<any | null>(null)
+  const scanViewerInitialTab = ref<'intake' | 'home'>('intake')
+
+  const openScanViewer = (appt: any, tab: 'intake' | 'home' = 'intake') => {
+    scanViewerAppt.value = appt
+    scanViewerInitialTab.value = tab
+  }
+
   // Pending Booking Actions (Accept / Reject)
   const isProcessingBooking = ref(false)
   const showBookingModal = ref(false)
@@ -539,6 +548,10 @@
         clinic_name: a.clinic_name || a.location || 'Cruz Skin Clinic',
         avatar: a.diagnosis_image ? getStorageUrl(a.diagnosis_image) : null,
         diagnosis_image: a.diagnosis_image,
+        intake_scan: a.intake_scan || a.in_clinic_diagnosis || null,
+        intake_scan_image: a.intake_scan_image || a.in_clinic_diagnosis?.image_path || null,
+        home_scan: a.home_scan || null,
+        home_scan_image: a.home_scan_image || null,
         conversation_uuid: a.conversation_uuid,
         status: a.status,
         requested_reschedule_date: a.requested_reschedule_date
@@ -1446,17 +1459,33 @@
                 </button>
               </template>
 
-              <!-- Clinical Intake Scan Button -->
-              <template v-if="appt.in_clinic_diagnosis_id || appt.in_clinic_diagnosis">
-                <span
-                  class="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-xs font-bold text-emerald-700 shadow-xs"
+              <!-- Clinical Intake Scan & Quick-Preview Controls -->
+              <template v-if="appt.in_clinic_diagnosis_id || appt.intake_scan">
+                <button
+                  type="button"
+                  @click="openScanViewer(appt, 'intake')"
+                  class="inline-flex h-9 cursor-pointer items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 pr-3 pl-1.5 text-xs font-bold text-emerald-700 shadow-xs transition hover:bg-emerald-100 active:scale-95"
+                  title="Inspect captured intake scan image"
                 >
-                  <Icon
-                    name="lucide:check-circle-2"
-                    class="text-sm text-emerald-600"
+                  <img
+                    v-if="appt.intake_scan_image"
+                    :src="getStorageUrl(appt.intake_scan_image)"
+                    alt="Intake scan thumbnail"
+                    class="h-6 w-6 rounded-lg border border-emerald-300 object-cover"
                   />
-                  <span>Intake Scanned</span>
-                </span>
+                  <Icon
+                    v-else
+                    name="lucide:check-circle-2"
+                    class="ml-1 text-sm text-emerald-600"
+                  />
+                  <span>View Intake</span>
+                  <span
+                    v-if="appt.home_scan_image"
+                    class="rounded-md bg-indigo-100 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700"
+                  >
+                    + Home
+                  </span>
+                </button>
                 <button
                   type="button"
                   @click="goToIntakeScan(appt)"
@@ -1467,22 +1496,37 @@
                     name="lucide:camera"
                     class="text-sm text-gray-500"
                   />
-                  <span>Retake Scan</span>
+                  <span>Retake</span>
                 </button>
               </template>
-              <button
-                v-else
-                type="button"
-                @click="goToIntakeScan(appt)"
-                class="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 text-xs font-bold text-indigo-700 shadow-xs transition hover:bg-indigo-100 active:scale-95"
-                title="Capture clinical intake scan on dedicated scan page"
-              >
-                <Icon
-                  name="lucide:camera"
-                  class="text-sm text-indigo-600"
-                />
-                <span>Intake Scan</span>
-              </button>
+              <template v-else>
+                <button
+                  v-if="appt.home_scan_image"
+                  type="button"
+                  @click="openScanViewer(appt, 'home')"
+                  class="inline-flex h-9 cursor-pointer items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-white pr-3 pl-1.5 text-xs font-bold text-indigo-700 shadow-xs transition hover:bg-indigo-50 active:scale-95"
+                  title="Inspect patient's pre-consultation home scan"
+                >
+                  <img
+                    :src="getStorageUrl(appt.home_scan_image)"
+                    alt="Patient home scan thumbnail"
+                    class="h-6 w-6 rounded-lg border border-indigo-200 object-cover"
+                  />
+                  <span>Home Scan</span>
+                </button>
+                <button
+                  type="button"
+                  @click="goToIntakeScan(appt)"
+                  class="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 text-xs font-bold text-indigo-700 shadow-xs transition hover:bg-indigo-100 active:scale-95"
+                  title="Capture clinical intake scan on dedicated scan page"
+                >
+                  <Icon
+                    name="lucide:camera"
+                    class="text-sm text-indigo-600"
+                  />
+                  <span>Intake Scan</span>
+                </button>
+              </template>
 
               <button
                 type="button"
@@ -1790,6 +1834,31 @@
 
               <div class="flex flex-col gap-2 pt-2">
                 <button
+                  v-if="selectedTimetableAppt.intake_scan || selectedTimetableAppt.home_scan"
+                  type="button"
+                  @click="
+                    () => {
+                      const appt = selectedTimetableAppt
+                      selectedTimetableAppt = null
+                      openScanViewer(appt, appt.intake_scan ? 'intake' : 'home')
+                    }
+                  "
+                  class="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 text-xs font-bold text-emerald-700 shadow-xs hover:bg-emerald-100"
+                >
+                  <Icon
+                    name="lucide:scan-eye"
+                    class="text-base"
+                  />
+                  <span>
+                    {{
+                      selectedTimetableAppt.intake_scan
+                        ? 'View Captured Intake Scan'
+                        : 'View Patient Home Scan'
+                    }}
+                  </span>
+                </button>
+
+                <button
                   type="button"
                   @click="
                     () => {
@@ -1855,6 +1924,24 @@
         </div>
       </Transition>
     </Teleport>
+
+    <!-- Clinical Scan Viewer Modal -->
+    <AppModalClinicalScanViewerModal
+      :is-open="!!scanViewerAppt"
+      :intake-scan="scanViewerAppt?.intake_scan || scanViewerAppt?.in_clinic_diagnosis"
+      :home-scan="scanViewerAppt?.home_scan"
+      :initial-tab="scanViewerInitialTab"
+      :patient-name="scanViewerAppt?.patientName"
+      :can-retake="true"
+      @close="scanViewerAppt = null"
+      @retake="
+        () => {
+          const target = scanViewerAppt
+          scanViewerAppt = null
+          if (target) goToIntakeScan(target)
+        }
+      "
+    />
   </div>
 </template>
 

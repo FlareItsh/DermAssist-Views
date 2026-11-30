@@ -156,7 +156,19 @@
     diagnosisUuid?: string
     appointmentUuid?: string
     isNewScan?: boolean
+    isManualMode?: boolean
+    referenceAppointment?: any
   }>()
+
+  const isReferenceViewerOpen = ref(false)
+  const referenceViewerTab = ref<'intake' | 'home'>('intake')
+  const hasReferenceScans = computed(() =>
+    Boolean(props.referenceAppointment?.intake_scan || props.referenceAppointment?.home_scan)
+  )
+  const openReferenceViewer = (tab: 'intake' | 'home') => {
+    referenceViewerTab.value = tab
+    isReferenceViewerOpen.value = true
+  }
 
   const emit = defineEmits<{
     (e: 'close'): void
@@ -1334,16 +1346,27 @@
                 class="text-foreground text-xl leading-tight font-bold tracking-tight sm:text-2xl lg:text-3xl"
               >
                 {{
-                  activeDisease === 'None'
-                    ? 'Non-Skin/No Skin Disease Detected'
-                    : activeDisease === 'OutOfScope'
-                      ? 'Out-of-Scope Condition'
-                      : activeDisease === 'Inconclusive'
-                        ? 'Inconclusive Finding'
-                        : activeDisease
+                  props.isManualMode
+                    ? 'Manual Clinical Assessment'
+                    : activeDisease === 'None'
+                      ? 'Non-Skin/No Skin Disease Detected'
+                      : activeDisease === 'OutOfScope'
+                        ? 'Out-of-Scope Condition'
+                        : activeDisease === 'Inconclusive'
+                          ? 'Inconclusive Finding'
+                          : activeDisease
                 }}
               </h1>
-              <template v-if="activeDisease === 'OutOfScope'">
+              <AppBadge
+                v-if="props.isManualMode"
+                color="primary"
+                variant="subtle"
+                size="sm"
+                :uppercase="false"
+              >
+                Physical Examination • No AI Scan
+              </AppBadge>
+              <template v-else-if="activeDisease === 'OutOfScope'">
                 <AppBadge
                   color="purple"
                   size="sm"
@@ -1376,7 +1399,7 @@
               </AppBadge>
 
               <!-- Doctor Clinical Appeal Trigger Button / Dynamic Status -->
-              <template v-if="props.role === 'doctor'">
+              <template v-if="props.role === 'doctor' && !props.isManualMode">
                 <!-- State A: Active Appeal - Pending Moderation -->
                 <button
                   v-if="activeAppeal && activeAppeal.status === 'pending'"
@@ -1505,6 +1528,7 @@
 
       <!-- Statistical Findings Component (Top - Mobile & Tablet Only) -->
       <div
+        v-if="!props.isManualMode"
         class="mb-6 rounded-xl border border-gray-200 bg-white p-4 shadow-xs sm:mb-8 sm:p-6 lg:hidden"
       >
         <div class="mb-4 flex items-center justify-between sm:mb-6">
@@ -1984,7 +2008,12 @@
 
       <!-- Standard AI Retraining Dataset checkbox (Acne / Eczema / Herpes only) -->
       <div
-        v-if="props.role === 'doctor' && patientConsentedToDataset && !isOutOfScopeFromDiagnosis"
+        v-if="
+          props.role === 'doctor' &&
+          !props.isManualMode &&
+          patientConsentedToDataset &&
+          !isOutOfScopeFromDiagnosis
+        "
         class="mb-6 flex w-fit items-center gap-2.5 rounded-lg border border-gray-200 bg-white px-3.5 py-2 shadow-xs sm:mb-8"
       >
         <input
@@ -2008,7 +2037,12 @@
 
       <!-- Out-of-Scope Research Dataset checkbox (mirrors existing, separate storage) -->
       <div
-        v-if="props.role === 'doctor' && patientConsentedToDataset && isOutOfScopeFromDiagnosis"
+        v-if="
+          props.role === 'doctor' &&
+          !props.isManualMode &&
+          patientConsentedToDataset &&
+          isOutOfScopeFromDiagnosis
+        "
         class="mb-6 flex w-fit items-center gap-2.5 rounded-lg border border-gray-200 bg-white px-3.5 py-2 shadow-xs sm:mb-8"
       >
         <input
@@ -2036,6 +2070,61 @@
         v-if="props.role === 'doctor'"
         class="flex flex-col gap-6 sm:gap-8"
       >
+        <!-- Attached Reference Scans Bar (Manual Mode with existing Intake/Home Scan) -->
+        <div
+          v-if="props.isManualMode && hasReferenceScans"
+          class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200/80 bg-emerald-50/50 p-4"
+        >
+          <div class="flex items-center gap-3">
+            <div
+              class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700"
+            >
+              <Icon
+                name="lucide:images"
+                class="text-lg"
+              />
+            </div>
+            <div>
+              <p class="text-xs font-bold text-emerald-950 sm:text-sm">
+                Attached Appointment Scans (Read-Only Reference)
+              </p>
+              <p class="text-[11px] font-medium text-emerald-800">
+                Existing triage or patient home photos are preserved and available for inspection.
+              </p>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button
+              v-if="props.referenceAppointment?.intake_scan"
+              type="button"
+              @click="openReferenceViewer('intake')"
+              class="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-emerald-300 bg-white px-3 py-1.5 text-xs font-bold text-emerald-800 shadow-2xs transition-colors hover:bg-emerald-50"
+            >
+              <img
+                v-if="props.referenceAppointment?.intake_scan_image"
+                :src="getStorageUrl(props.referenceAppointment.intake_scan_image)"
+                alt="Intake scan"
+                class="h-6 w-6 rounded-md object-cover"
+              />
+              <span>View Intake Scan</span>
+            </button>
+            <button
+              v-if="props.referenceAppointment?.home_scan"
+              type="button"
+              @click="openReferenceViewer('home')"
+              class="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-blue-200 bg-white px-3 py-1.5 text-xs font-bold text-blue-800 shadow-2xs transition-colors hover:bg-blue-50"
+            >
+              <img
+                v-if="props.referenceAppointment?.home_scan_image"
+                :src="getStorageUrl(props.referenceAppointment.home_scan_image)"
+                alt="Home scan"
+                class="h-6 w-6 rounded-md object-cover"
+              />
+              <span>View Home Scan</span>
+            </button>
+          </div>
+        </div>
+
         <AppClinicalNoteForm
           :appointment-uuid="props.appointmentUuid"
           :diagnosis-id="props.diagnosis?.id || null"
@@ -2362,6 +2451,7 @@
 
     <!-- Right Column: Findings & Doctors -->
     <div
+      v-if="!props.isManualMode"
       class="relative top-0 flex w-full shrink-0 flex-col gap-6 self-start border-t border-gray-200 bg-gray-50/40 px-0 py-4 sm:py-6 lg:sticky lg:min-h-[500px] lg:w-[420px] lg:gap-6 lg:border-t-0 lg:border-l lg:border-gray-200 lg:bg-gray-50/40 lg:p-6 lg:pb-8 xl:w-[480px] xl:gap-8 xl:p-8"
     >
       <!-- Statistical Findings Component (Right Column - Desktop Only) -->
@@ -3411,5 +3501,18 @@
 
     <!-- PDF Export Feature Upgrade Modal -->
     <PdfExportUpgradeModal v-model="showExportUpgradeModal" />
+
+    <!-- Reference Clinical Scan Viewer (Manual Mode with existing Intake/Home Scan) -->
+    <AppModalClinicalScanViewerModal
+      v-if="props.isManualMode && hasReferenceScans"
+      v-model="isReferenceViewerOpen"
+      :intake-scan="props.referenceAppointment?.intake_scan || null"
+      :intake-scan-image="props.referenceAppointment?.intake_scan_image || null"
+      :home-scan="props.referenceAppointment?.home_scan || null"
+      :home-scan-image="props.referenceAppointment?.home_scan_image || null"
+      :initial-tab="referenceViewerTab"
+      :patient-name="props.patientName || ''"
+      :show-retake="false"
+    />
   </div>
 </template>
