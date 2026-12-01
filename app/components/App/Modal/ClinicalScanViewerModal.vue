@@ -214,7 +214,7 @@
     >
       <div
         v-if="isOpen && activeScan"
-        class="fixed inset-0 z-100 flex flex-col bg-slate-950/92 backdrop-blur-md"
+        class="fixed inset-0 z-[160] flex flex-col bg-slate-950/92 backdrop-blur-md"
         role="dialog"
         aria-modal="true"
         aria-label="Clinical Scan Viewer"
