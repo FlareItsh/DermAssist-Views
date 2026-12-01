@@ -62,15 +62,31 @@
   const scanOriginBadge = computed(() => {
     const rec = activeRecord.value
     if (!rec) return null
-    if (rec.scan_type === 'in_clinic') {
-      const roleSlug = rec.captured_by?.role
-      const name = rec.captured_by?.name
-      if (roleSlug === 'secretary') {
-        return name ? `Secretary Intake • ${name}` : 'Secretary Intake'
-      }
-      return name ? `In-Clinic • ${name}` : 'In-Clinic Scan'
+    const hasHome = Boolean(rec.home_scan?.image_path)
+    const hasIntake = Boolean(rec.intake_scan?.image_path)
+
+    if (
+      rec.is_manual_assessment ||
+      (!rec.image_path && rec.confidence == null && rec.type === 'doctor_diagnosis')
+    ) {
+      return hasHome ? 'Manual Exam + Home' : 'Manual Exam'
     }
-    if (rec.scan_type === 'home') {
+    if (rec.scan_type === 'in_clinic' || hasIntake) {
+      const capturer = rec.intake_scan?.user || rec.captured_by
+      const roleSlug = capturer?.role?.slug || capturer?.role
+      const name =
+        capturer?.name || `${capturer?.first_name || ''} ${capturer?.last_name || ''}`.trim()
+      const base =
+        roleSlug === 'secretary'
+          ? name
+            ? `Secretary Intake • ${name}`
+            : 'Secretary Intake'
+          : name
+            ? `In-Clinic • ${name}`
+            : 'In-Clinic Scan'
+      return hasHome ? `${base} + Home` : base
+    }
+    if (rec.scan_type === 'home' || hasHome) {
       return 'Patient Home Scan'
     }
     return null
@@ -97,7 +113,7 @@
     >
       <div
         v-if="isModalOpen && activeRecord"
-        class="folder-modal-root fixed inset-0 z-[120] flex items-center justify-center overflow-x-hidden overflow-y-auto bg-black/65 p-3 backdrop-blur-[2px] sm:p-5 md:p-6"
+        class="folder-modal-root fixed inset-0 z-[120] flex items-center justify-center overflow-hidden bg-black/65 px-3 pt-14 pb-5 backdrop-blur-[2px] sm:px-5 sm:pt-16 sm:pb-6 md:px-6"
         @click.self="handleClose"
         role="dialog"
         aria-modal="true"
@@ -105,7 +121,7 @@
       >
         <!-- 3D Perspective Stage -->
         <div
-          class="folder-stage relative my-auto flex w-full max-w-[95vw] flex-col items-center justify-center md:max-w-4xl lg:max-w-5xl"
+          class="folder-stage relative flex w-full max-w-[95vw] flex-col items-center justify-center md:max-w-4xl lg:max-w-5xl"
         >
           <!-- Back Folder Jacket & Tab -->
           <div
@@ -171,7 +187,7 @@
 
           <!-- White Clinical Document Paper Sheet (Rises out of folder) -->
           <div
-            class="folder-paper-sheet relative z-20 flex max-h-[85vh] w-full flex-col overflow-hidden rounded-2xl bg-white shadow-2xl sm:rounded-3xl"
+            class="folder-paper-sheet relative z-20 flex max-h-[calc(100dvh-5.5rem)] w-full flex-col overflow-hidden rounded-2xl bg-white shadow-2xl sm:max-h-[calc(100dvh-6.5rem)] sm:rounded-3xl"
           >
             <AppModalRecord
               v-if="activeRecord"

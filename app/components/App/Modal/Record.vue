@@ -22,8 +22,98 @@
   const { getStorageUrl } = useStorage()
   const { canExportPdf, fetchSubscription } = useDoctorSubscription()
   const isImageExpanded = ref(false)
+  const scanViewerTab = ref<'intake' | 'home'>('intake')
   const isDownloadingPdf = ref(false)
   const showUpgradeModal = ref(false)
+
+  const openScanViewer = (tab: 'intake' | 'home') => {
+    scanViewerTab.value = tab
+    isImageExpanded.value = true
+  }
+
+  const recordPatientName = computed(() => {
+    const p = props.record?.patient
+    if (!p) return ''
+    return `${p.first_name || ''} ${p.last_name || ''}`.trim()
+  })
+
+  const isManualAssessment = computed(() => {
+    const rec = props.record
+    if (!rec) return false
+    if (rec.is_manual_assessment) return true
+    return !rec.image_path && rec.confidence == null && rec.type === 'doctor_diagnosis'
+  })
+
+  const effectiveIntakeScan = computed(() => {
+    const rec = props.record
+    if (!rec) return null
+    if (rec.intake_scan?.image_path) return rec.intake_scan
+    if (rec.image_path && rec.scan_type !== 'home') {
+      return {
+        id: rec.id,
+        uuid: rec.uuid,
+        image_path: rec.image_path,
+        label: rec.label,
+        confidence: rec.confidence,
+        scan_type: rec.scan_type || 'in_clinic',
+        created_at: rec.created_at,
+        user: rec.captured_by
+          ? {
+              uuid: rec.captured_by.uuid,
+              first_name: rec.captured_by.name,
+              last_name: '',
+              role: rec.captured_by.role ? { slug: rec.captured_by.role } : null
+            }
+          : null
+      }
+    }
+    return null
+  })
+
+  const effectiveHomeScan = computed(() => {
+    const rec = props.record
+    if (!rec) return null
+    if (rec.home_scan?.image_path) return rec.home_scan
+    if (rec.image_path && rec.scan_type === 'home') {
+      return {
+        id: rec.id,
+        uuid: rec.uuid,
+        image_path: rec.image_path,
+        label: rec.label,
+        confidence: rec.confidence,
+        scan_type: 'home',
+        created_at: rec.created_at,
+        user: rec.patient || null
+      }
+    }
+    return null
+  })
+
+  const hasDualScans = computed(() =>
+    Boolean(effectiveIntakeScan.value?.image_path && effectiveHomeScan.value?.image_path)
+  )
+
+  const hasAnyScanImage = computed(() =>
+    Boolean(effectiveIntakeScan.value?.image_path || effectiveHomeScan.value?.image_path)
+  )
+
+  const intakeCapturerLabel = computed(() => {
+    const user = effectiveIntakeScan.value?.user
+    if (!user) return 'In-Clinic Scan'
+    const fullName = `${user.first_name || ''} ${user.last_name || ''}`.trim()
+    const roleSlug = user.role?.slug
+    if (roleSlug === 'secretary') {
+      return fullName ? `Secretary Intake • ${fullName}` : 'Secretary Intake'
+    }
+    return fullName ? `Dr. ${fullName.replace(/^Dr\.\s+/i, '')}` : 'In-Clinic Scan'
+  })
+
+  const formatConfidenceVal = (val: any): number | null => {
+    if (val === null || val === undefined || val === '') return null
+    const n = Number(val)
+    if (isNaN(n)) return null
+    return Math.round(n <= 1 ? n * 100 : n)
+  }
 
   const isDoctorOrSecretary = computed(() => {
     if (props.role === 'patient') return false
@@ -129,16 +219,17 @@
   })
 
   const activeConfidence = computed(() => {
+    if (isManualAssessment.value) return null
     if (
       props.record?.probabilities &&
       props.record.probabilities[selectedDisease.value] !== undefined
     ) {
       return Math.round(props.record.probabilities[selectedDisease.value] * 100)
     }
-    if (props.record?.confidence) {
-      return Math.round(props.record.confidence * 100)
+    if (props.record?.confidence !== null && props.record?.confidence !== undefined) {
+      return Math.round(Number(props.record.confidence) * 100)
     }
-    return 100
+    return null
   })
 
   const formatDate = (dateStr?: string) => {
@@ -187,7 +278,7 @@
 </script>
 
 <template>
-  <div class="flex h-full max-h-[90vh] flex-col overflow-hidden bg-white text-gray-900">
+  <div class="flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-white text-gray-900">
     <!-- Header Row (Non-scrollable, fixed at top) -->
     <div
       class="flex shrink-0 items-center justify-between border-b border-gray-100 bg-white px-6 py-4 sm:px-7 sm:py-5"
@@ -256,16 +347,16 @@
     <div class="custom-scrollbar flex-1 space-y-4 overflow-y-auto px-6 py-5 sm:px-7 sm:py-6">
       <!-- Primary Overview Card -->
       <div class="flex items-center gap-4 rounded-2xl border border-gray-100 bg-gray-50/60 p-3.5">
-        <!-- Lesion Image Thumbnail (if available) -->
+        <!-- Lesion Image Thumbnail (single-scan quick preview; hidden when dual-scan gallery renders below) -->
         <div
-          v-if="record.image_path"
+          v-if="!hasDualScans && hasAnyScanImage"
           class="group relative shrink-0"
         >
           <NuxtImg
-            :src="getStorageUrl(record.image_path)"
+            :src="getStorageUrl(effectiveIntakeScan?.image_path || effectiveHomeScan?.image_path)"
             class="h-20 w-20 cursor-pointer rounded-xl border border-gray-200/80 object-cover shadow-2xs transition-transform group-hover:scale-105"
             alt="Lesion Scan"
-            @click="isImageExpanded = true"
+            @click="openScanViewer(effectiveIntakeScan ? 'intake' : 'home')"
           />
           <div
             class="pointer-events-none absolute inset-0 flex items-center justify-center rounded-xl bg-black/30 opacity-0 transition-opacity group-hover:opacity-100"
@@ -286,7 +377,18 @@
           </h3>
           <div class="mt-1 flex flex-wrap items-center gap-2">
             <span
-              v-if="activeConfidence && !(isPatientView && isAppealed)"
+              v-if="isManualAssessment"
+              class="bg-primary/10 text-primary inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold"
+            >
+              <Icon
+                name="lucide:stethoscope"
+                class="text-xs"
+              />
+              Physical Examination • No AI Scan
+            </span>
+
+            <span
+              v-else-if="activeConfidence !== null && !(isPatientView && isAppealed)"
               class="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold"
               :style="{ backgroundColor: `${diseaseColor}15`, color: diseaseColor }"
             >
@@ -319,6 +421,128 @@
               • Patient: {{ record.patient.first_name }} {{ record.patient.last_name }}
             </span>
           </div>
+        </div>
+      </div>
+
+      <!-- Attached Consultation Scans Gallery (Dual-Scan Comparison: In-Clinic/Intake + Patient Home Scan) -->
+      <div
+        v-if="hasDualScans"
+        class="rounded-2xl border border-gray-100 bg-white p-4 shadow-2xs"
+      >
+        <div class="mb-3 flex items-center justify-between gap-2">
+          <div>
+            <span class="text-[10px] font-bold tracking-wider text-gray-400 uppercase">
+              Attached Consultation Scans
+            </span>
+            <p class="text-[11px] text-gray-500">
+              Click either scan to inspect at full resolution with zoom &amp; side-by-side switcher.
+            </p>
+          </div>
+          <span
+            class="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700"
+          >
+            2 Scans Linked
+          </span>
+        </div>
+
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <!-- In-Clinic / Secretary Intake Scan Card -->
+          <button
+            v-if="effectiveIntakeScan"
+            type="button"
+            @click="openScanViewer('intake')"
+            class="group flex cursor-pointer items-center gap-3 rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-2.5 text-left transition-all hover:border-emerald-300 hover:bg-emerald-50/80 active:scale-[0.99]"
+          >
+            <div
+              class="relative h-18 w-18 shrink-0 overflow-hidden rounded-lg border border-emerald-200"
+            >
+              <img
+                :src="getStorageUrl(effectiveIntakeScan.image_path)"
+                alt="In-Clinic Scan"
+                class="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+              />
+              <div
+                class="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25 opacity-0 transition-opacity group-hover:opacity-100"
+              >
+                <Icon
+                  name="solar:magnifer-zoom-in-bold"
+                  class="text-base text-white"
+                />
+              </div>
+            </div>
+            <div class="min-w-0 flex-1">
+              <span
+                class="inline-flex items-center gap-1 rounded-md bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800"
+              >
+                <Icon
+                  name="lucide:scan-eye"
+                  class="text-[11px]"
+                />
+                {{ intakeCapturerLabel }}
+              </span>
+              <p class="mt-1 truncate text-xs font-bold text-gray-900">
+                {{ effectiveIntakeScan.label || 'In-Clinic Scan' }}
+                <span
+                  v-if="formatConfidenceVal(effectiveIntakeScan.confidence) !== null"
+                  class="font-semibold text-emerald-700"
+                >
+                  • {{ formatConfidenceVal(effectiveIntakeScan.confidence) }}%
+                </span>
+              </p>
+              <p class="mt-0.5 text-[10px] font-medium text-gray-500">
+                {{ formatDate(effectiveIntakeScan.created_at) }}
+              </p>
+            </div>
+          </button>
+
+          <!-- Patient Home Scan Card -->
+          <button
+            v-if="effectiveHomeScan"
+            type="button"
+            @click="openScanViewer('home')"
+            class="group flex cursor-pointer items-center gap-3 rounded-xl border border-blue-200/80 bg-blue-50/40 p-2.5 text-left transition-all hover:border-blue-300 hover:bg-blue-50/80 active:scale-[0.99]"
+          >
+            <div
+              class="relative h-18 w-18 shrink-0 overflow-hidden rounded-lg border border-blue-200"
+            >
+              <img
+                :src="getStorageUrl(effectiveHomeScan.image_path)"
+                alt="Patient Home Scan"
+                class="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+              />
+              <div
+                class="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25 opacity-0 transition-opacity group-hover:opacity-100"
+              >
+                <Icon
+                  name="solar:magnifer-zoom-in-bold"
+                  class="text-base text-white"
+                />
+              </div>
+            </div>
+            <div class="min-w-0 flex-1">
+              <span
+                class="inline-flex items-center gap-1 rounded-md bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-blue-800"
+              >
+                <Icon
+                  name="lucide:home"
+                  class="text-[11px]"
+                />
+                Patient Home Scan
+              </span>
+              <p class="mt-1 truncate text-xs font-bold text-gray-900">
+                {{ effectiveHomeScan.label || 'Pre-Consultation Scan' }}
+                <span
+                  v-if="formatConfidenceVal(effectiveHomeScan.confidence) !== null"
+                  class="font-semibold text-blue-700"
+                >
+                  • {{ formatConfidenceVal(effectiveHomeScan.confidence) }}%
+                </span>
+              </p>
+              <p class="mt-0.5 text-[10px] font-medium text-gray-500">
+                {{ formatDate(effectiveHomeScan.created_at) }}
+              </p>
+            </div>
+          </button>
         </div>
       </div>
 
@@ -796,40 +1020,17 @@
     </div>
   </div>
 
-  <!-- Expanded Image Lightbox -->
-  <Teleport to="body">
-    <Transition
-      enter-active-class="transition-opacity duration-300"
-      enter-from-class="opacity-0"
-      enter-to-class="opacity-100"
-      leave-active-class="transition-opacity duration-300"
-      leave-from-class="opacity-100"
-      leave-to-class="opacity-0"
-    >
-      <div
-        v-if="isImageExpanded"
-        class="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80 p-8"
-        @click="isImageExpanded = false"
-      >
-        <button
-          type="button"
-          @click="isImageExpanded = false"
-          class="group absolute top-6 right-6 z-10 rounded-full bg-white/10 p-3 transition-all hover:bg-white/20 active:scale-90"
-        >
-          <Icon
-            name="material-symbols:close-rounded"
-            class="text-3xl text-white"
-          />
-        </button>
-        <NuxtImg
-          :src="getStorageUrl(record.image_path)"
-          class="max-h-full max-w-full rounded-2xl object-contain shadow-2xl"
-          alt="Scan Image Expanded"
-          @click.stop
-        />
-      </div>
-    </Transition>
-  </Teleport>
+  <!-- Zoomable Clinical Scan Viewer Lightbox (In-Clinic/Intake + Patient Home Scan) -->
+  <AppModalClinicalScanViewerModal
+    v-if="hasAnyScanImage"
+    :is-open="isImageExpanded"
+    :intake-scan="effectiveIntakeScan"
+    :home-scan="effectiveHomeScan"
+    :initial-tab="scanViewerTab"
+    :patient-name="recordPatientName"
+    :can-retake="false"
+    @close="isImageExpanded = false"
+  />
 
   <!-- Official Prescription Pad Modal -->
   <AppPrescriptionPrescriptionPadModal
